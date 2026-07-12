@@ -35,6 +35,7 @@
 ## Lokales Netzwerk
 
 - Lokales Netzwerk liegt in `.local-challenge-network/`.
+- Dieser lokale Bereich ist der Entwicklungs- und Testbereich auf `la@lab` unter `/home/la/Documents/workspace/minecraft`.
 - Backend-Server duerfen nur an `127.0.0.1` gebunden werden.
 - EULA nicht automatisch akzeptieren. Server starten erst, wenn die jeweiligen `eula.txt` bewusst auf `eula=true` gesetzt wurden.
 - JARs ins lokale Netzwerk kopieren:
@@ -49,6 +50,21 @@
 .local-challenge-network/start-network.sh
 .local-challenge-network/stop-network.sh
 ```
+
+## Production Netzwerk
+
+- Production liegt per SSH auf `ionos` unter `/root/workspace/network`.
+- Der Production-Bereich ist ein Runtime-Bereich, kein Git-Arbeitsbaum.
+- Updates von lokal nach Production werden mit folgendem Skript verschickt:
+
+```bash
+scripts/deploy-production.sh
+```
+
+- Das Skript baut lokal, kopiert nur Plugin-JARs und `plugin-catalog.json` nach Production und aktualisiert vorhandene Challenge-Instanz-Pluginordner.
+- Worlds, Instanzen, Logs, PID-Dateien, `forwarding.secret`, EULA-Dateien und Server-Konfigurationen duerfen nicht per Update-Skript ueberschrieben werden.
+- Production-Backend-Server sollen weiterhin nur intern gebunden werden; oeffentlich erreichbar ist nur der Velocity-Proxy, wenn die Production-Konfiguration bewusst so gesetzt wurde.
+- EULA nicht automatisch akzeptieren. Auch auf Production muessen `eula.txt` Dateien bewusst auf `eula=true` gesetzt werden.
 
 ## Entwicklungsregeln
 
