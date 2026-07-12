@@ -1,0 +1,15 @@
+package io.github.la.challengehub.gui;
+
+public enum CreateMenuActionType {
+    SELECT_TEMPLATE,
+    TOGGLE_PLUGIN,
+    TOGGLE_CHALLENGE,
+    OPEN_CHALLENGE_PRESETS,
+    OPEN_CHALLENGE_SETTINGS,
+    SET_CHALLENGE_SETTING,
+    CYCLE_DIFFICULTY,
+    SET_NAME,
+    CREATE,
+    CREATE_START_JOIN,
+    BACK
+}

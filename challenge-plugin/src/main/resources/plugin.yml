@@ -1,0 +1,16 @@
+name: LaChallengePlugin
+version: ${version}
+main: io.github.la.challenge.LaChallengePlugin
+api-version: '26.1.2'
+description: Configurable Minecraft challenge plugin with timer, GUI, and modifiers.
+author: la
+commands:
+  challenge:
+    description: Controls the challenge timer and, when unlocked, challenge settings.
+    usage: /challenge <start|pause|resume|stop|reset|status>
+    aliases: [ch]
+    permission: lachallengeplugin.admin
+permissions:
+  lachallengeplugin.admin:
+    description: Allows managing challenges.
+    default: op

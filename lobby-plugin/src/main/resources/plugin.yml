@@ -1,0 +1,20 @@
+name: LaChallengeHub
+version: ${version}
+main: io.github.la.challengehub.LaChallengeHubPlugin
+api-version: '26.1.2'
+load: STARTUP
+description: Lobby management plugin for local challenge server instances.
+author: la
+commands:
+  challengehub:
+    description: Opens and controls the challenge hub.
+    usage: /challengehub <menu|templates|plugins|list|overview|create|start|stop|restart|delete|join>
+    aliases: [chub]
+    permission: challengehub.user
+permissions:
+  challengehub.user:
+    description: Allows using the challenge hub.
+    default: true
+  challengehub.admin:
+    description: Allows managing all challenge instances.
+    default: op

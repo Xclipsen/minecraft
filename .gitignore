@@ -1,0 +1,8 @@
+.gradle/
+build/
+*/build/
+
+.local-challenge-network/
+
+*.log
+*.pid

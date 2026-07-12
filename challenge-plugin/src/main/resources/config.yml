@@ -1,0 +1,37 @@
+timer:
+  elapsed-seconds: 0
+  running: false
+  display:
+    style: blue
+    animation-interval-ticks: 5
+    styles:
+      blue:
+        colors:
+          - "#38BDF8"
+          - "#3B82F6"
+          - "#60A5FA"
+          - "#93C5FD"
+commands:
+  settings-locked: true
+death:
+  spectator-on-lethal-damage: true
+  title: "You died"
+presence-freeze:
+  enabled: true
+  freeze-server-ticks: true
+excluded-players: []
+challenges:
+  no_jump:
+    enabled: false
+    mode: block
+  random_drops:
+    enabled: false
+    block-mode: block_type
+    mob-drop-mode: off
+  same_chunks:
+    enabled: false
+    include-future-loaded-chunks: true
+    mirror-breaks: true
+    mirror-container-contents: true
+    max-history-entries: 100000
+    replay-entries-per-tick: 512
