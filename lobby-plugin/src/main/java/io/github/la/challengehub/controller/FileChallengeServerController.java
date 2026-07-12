@@ -120,7 +120,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
         copySelectedPlugins(effectivePluginIds, instance.resolve("plugins"));
         writeChallengePluginConfig(instance, createOptions);
         writeOwnerOps(instance, ownerUuid, ownerName);
-        writeStartScript(instance);
+        writeStartScript(instance, false);
 
         Properties properties = new Properties();
         properties.setProperty("id", instanceId);
@@ -203,7 +203,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
         removeChallengePluginFromHardcore(instance);
         writeHardcoreServerProperties(instance);
         writeOwnerOps(instance, ownerUuid, ownerName);
-        writeStartScript(instance);
+        writeStartScript(instance, true);
 
         Properties properties = new Properties();
         properties.setProperty("id", ChallengeServerController.HARDCORE_INSTANCE_ID);
@@ -531,15 +531,17 @@ public final class FileChallengeServerController implements ChallengeServerContr
         Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
     }
 
-    private void writeStartScript(Path instance) throws IOException {
+    private void writeStartScript(Path instance, boolean highMemory) throws IOException {
         Path start = instance.resolve("start.sh");
         String javaBinary = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String initialHeap = highMemory ? "2G" : "512M";
+        String maxHeap = highMemory ? "8G" : "2G";
         Files.writeString(start, """
             #!/usr/bin/env bash
             set -euo pipefail
             cd "$(dirname "$0")"
-            exec "%s" -Xms512M -Xmx2G -jar server.jar --nogui
-            """.formatted(javaBinary));
+            exec "%s" -Xms%s -Xmx%s -jar server.jar --nogui
+            """.formatted(javaBinary, initialHeap, maxHeap));
         if (!start.toFile().setExecutable(true, false)) {
             this.plugin.getLogger().warning("Could not mark start script executable: " + start);
         }
