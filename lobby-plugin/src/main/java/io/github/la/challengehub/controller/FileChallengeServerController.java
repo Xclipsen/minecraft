@@ -119,7 +119,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
         copyTemplate(template, instance, instanceId, port, createOptions);
         copySelectedPlugins(effectivePluginIds, instance.resolve("plugins"));
         writeChallengePluginConfig(instance, createOptions);
-        writeOwnerOps(instance, ownerUuid, ownerName);
+        writeOwnerAccess(instance, ownerUuid, ownerName);
         writeStartScript(instance, false);
 
         Properties properties = new Properties();
@@ -202,7 +202,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
         copyTemplate(template, instance, ChallengeServerController.HARDCORE_INSTANCE_ID, port, new InstanceCreateOptions(Difficulty.HARD, List.of()));
         removeChallengePluginFromHardcore(instance);
         writeHardcoreServerProperties(instance);
-        writeOwnerOps(instance, ownerUuid, ownerName);
+        writeOwnerAccess(instance, ownerUuid, ownerName);
         writeStartScript(instance, true);
 
         Properties properties = new Properties();
@@ -308,6 +308,11 @@ public final class FileChallengeServerController implements ChallengeServerContr
         deleteIfExists(instance.resolve("banned-players.json"));
         deleteIfExists(instance.resolve("whitelist.json"));
         writeHardcoreServerProperties(instance);
+        try {
+            writeOwnerAccess(instance, UUID.fromString(properties.getProperty("ownerUuid")), properties.getProperty("ownerName"));
+        } catch (IllegalArgumentException exception) {
+            throw new ControllerException("The hardcore owner UUID is invalid.");
+        }
 
         properties.remove("pid");
         setStatus(properties, InstanceStatus.STOPPED, true);
@@ -376,6 +381,10 @@ public final class FileChallengeServerController implements ChallengeServerContr
         serverProperties.setProperty("hardcore", "true");
         serverProperties.setProperty("difficulty", "hard");
         serverProperties.setProperty("gamemode", "survival");
+        serverProperties.setProperty("white-list", "true");
+        serverProperties.setProperty("enforce-whitelist", "true");
+        serverProperties.setProperty("view-distance", "24");
+        serverProperties.setProperty("simulation-distance", "8");
         serverProperties.setProperty("pause-when-empty-seconds", HARDCORE_PAUSE_WHEN_EMPTY_SECONDS);
         serverProperties.remove("level-seed");
         try (OutputStream output = Files.newOutputStream(propertiesPath)) {
@@ -394,6 +403,8 @@ public final class FileChallengeServerController implements ChallengeServerContr
         Properties serverProperties = new Properties();
         serverProperties.load(new StringReader(serverPropertiesText));
         serverProperties.setProperty("difficulty", difficulty.name().toLowerCase(Locale.ROOT));
+        serverProperties.setProperty("white-list", "true");
+        serverProperties.setProperty("enforce-whitelist", "true");
         StringWriter writer = new StringWriter();
         serverProperties.store(writer, "Minecraft server properties");
         return writer.toString();
@@ -474,7 +485,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
         return jar;
     }
 
-    private void writeOwnerOps(Path instance, UUID ownerUuid, String ownerName) throws IOException {
+    private void writeOwnerAccess(Path instance, UUID ownerUuid, String ownerName) throws IOException {
         String safeName = ownerName == null || ownerName.isBlank() ? "Owner" : ownerName.replaceAll("[^A-Za-z0-9_]", "");
         Files.writeString(instance.resolve("ops.json"), """
             [
@@ -483,6 +494,14 @@ public final class FileChallengeServerController implements ChallengeServerContr
                 "name": "%s",
                 "level": 4,
                 "bypassesPlayerLimit": true
+              }
+            ]
+            """.formatted(ownerUuid, safeName));
+        Files.writeString(instance.resolve("whitelist.json"), """
+            [
+              {
+                "uuid": "%s",
+                "name": "%s"
               }
             ]
             """.formatted(ownerUuid, safeName));
