@@ -136,7 +136,7 @@ public final class LaSeedValidatorPlugin extends JavaPlugin {
                 }
             }
             if (this.index >= this.chunks.size()) {
-                finish(this.output, false, null, "no surface lava pool in radius " + this.radius);
+                finish(this.output, false, null, "no exposed surface lava pool in radius " + this.radius);
             }
         }
 
@@ -196,14 +196,20 @@ public final class LaSeedValidatorPlugin extends JavaPlugin {
             if (cluster.size() < 6) {
                 return null;
             }
-            int surfaceY = this.world.getHighestBlockYAt(top.x(), top.z());
-            boolean airAccess = this.world.getBlockAt(top.x(), top.y() + 1, top.z()).getType().isAir();
-            boolean nearSurface = top.y() >= surfaceY - 2;
-            if (!airAccess && !nearSurface) {
+            if (!hasSkyAccess(top)) {
                 return null;
             }
             double distance = distance(top.x(), top.z());
             return new LavaMatch(top.x(), top.y(), top.z(), distance, cluster.size());
+        }
+
+        private boolean hasSkyAccess(BlockKey block) {
+            for (int y = block.y() + 1; y < this.world.getMaxHeight(); y++) {
+                if (!this.world.getBlockAt(block.x(), y, block.z()).getType().isAir()) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private boolean withinRadius(int x, int z) {
