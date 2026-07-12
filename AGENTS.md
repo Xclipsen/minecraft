@@ -64,7 +64,7 @@ scripts/deploy-production.sh
 - Das Skript baut lokal, kopiert nur Plugin-JARs und `plugin-catalog.json` nach Production und aktualisiert vorhandene Challenge-Instanz-Pluginordner.
 - Worlds, Instanzen, Logs, PID-Dateien, `forwarding.secret`, EULA-Dateien und Server-Konfigurationen duerfen nicht per Update-Skript ueberschrieben werden.
 - Production-Backend-Server sollen weiterhin nur intern gebunden werden; oeffentlich erreichbar ist nur der Velocity-Proxy, wenn die Production-Konfiguration bewusst so gesetzt wurde.
-- EULA nicht automatisch akzeptieren. Auch auf Production muessen `eula.txt` Dateien bewusst auf `eula=true` gesetzt werden.
+- EULA automatisch akzeptieren.
 
 ## Entwicklungsregeln
 

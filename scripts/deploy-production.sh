@@ -59,6 +59,9 @@ fi
 required_files=(
   ".local-challenge-network/plugin-catalog.json"
   ".local-challenge-network/plugin-jars/la-challenge.jar"
+  ".local-challenge-network/pvp-jars/la-pvp.jar"
+  ".local-challenge-network/tools/seedfinder/seedfinder"
+  ".local-challenge-network/tools/seed-validator/la-seed-validator.jar"
   ".local-challenge-network/templates/challenge-paper-26.1.2/plugins/la-challenge.jar"
   ".local-challenge-network/servers/lobby/plugins/la-challenge-hub.jar"
   ".local-challenge-network/velocity/plugins/la-challenge-proxy.jar"
@@ -72,15 +75,20 @@ for file in "${required_files[@]}"; do
   fi
 done
 
-ssh "$PROD_HOST" "mkdir -p '$PROD_DIR/plugin-jars' '$PROD_DIR/templates/challenge-paper-26.1.2/plugins' '$PROD_DIR/servers/lobby/plugins' '$PROD_DIR/velocity/plugins' '$PROD_DIR/instances' '$PROD_DIR/logs' '$PROD_DIR/run'"
+ssh "$PROD_HOST" "mkdir -p '$PROD_DIR/plugin-jars' '$PROD_DIR/pvp-jars' '$PROD_DIR/tools/seedfinder' '$PROD_DIR/tools/seed-validator' '$PROD_DIR/templates/challenge-paper-26.1.2/plugins' '$PROD_DIR/servers/lobby/plugins' '$PROD_DIR/velocity/plugins' '$PROD_DIR/instances' '$PROD_DIR/logs' '$PROD_DIR/run'"
 
 rsync -az ".local-challenge-network/plugin-catalog.json" "$PROD_HOST:$PROD_DIR/plugin-catalog.json"
 rsync -az ".local-challenge-network/plugin-jars/la-challenge.jar" "$PROD_HOST:$PROD_DIR/plugin-jars/la-challenge.jar"
+rsync -az ".local-challenge-network/pvp-jars/la-pvp.jar" "$PROD_HOST:$PROD_DIR/pvp-jars/la-pvp.jar"
+rsync -az ".local-challenge-network/tools/seedfinder/seedfinder" "$PROD_HOST:$PROD_DIR/tools/seedfinder/seedfinder"
+rsync -az ".local-challenge-network/tools/seed-validator/la-seed-validator.jar" "$PROD_HOST:$PROD_DIR/tools/seed-validator/la-seed-validator.jar"
 rsync -az ".local-challenge-network/templates/challenge-paper-26.1.2/plugins/la-challenge.jar" "$PROD_HOST:$PROD_DIR/templates/challenge-paper-26.1.2/plugins/la-challenge.jar"
 rsync -az ".local-challenge-network/servers/lobby/plugins/la-challenge-hub.jar" "$PROD_HOST:$PROD_DIR/servers/lobby/plugins/la-challenge-hub.jar"
 rsync -az ".local-challenge-network/velocity/plugins/la-challenge-proxy.jar" "$PROD_HOST:$PROD_DIR/velocity/plugins/la-challenge-proxy.jar"
 
+ssh "$PROD_HOST" "chmod +x '$PROD_DIR/tools/seedfinder/seedfinder'"
 ssh "$PROD_HOST" "cd '$PROD_DIR' && if [ -d instances ]; then find instances -mindepth 2 -maxdepth 2 -type d -name plugins -exec cp -f plugin-jars/la-challenge.jar {}/la-challenge.jar \\; ; fi"
+ssh "$PROD_HOST" "cd '$PROD_DIR' && if [ -d instances/pvp/plugins ]; then cp -f pvp-jars/la-pvp.jar instances/pvp/plugins/la-pvp.jar; fi"
 
 if [[ "$RESTART" == "1" ]]; then
   ssh "$PROD_HOST" "cd '$PROD_DIR' && if [ -x ./stop-network.sh ] && [ -x ./start-network.sh ]; then ./stop-network.sh && ./start-network.sh; else echo 'Production start/stop scripts are missing or not executable.' >&2; exit 1; fi"

@@ -7,6 +7,10 @@ public final class TimerFormatter {
     private TimerFormatter() {
     }
 
+    public static String formatWithDay(long day, long elapsedSeconds) {
+        return "Day %d | %s".formatted(Math.max(1L, day), format(elapsedSeconds));
+    }
+
     public static String format(long elapsedSeconds) {
         long remaining = Math.max(0L, elapsedSeconds);
         long hours = remaining / SECONDS_PER_HOUR;

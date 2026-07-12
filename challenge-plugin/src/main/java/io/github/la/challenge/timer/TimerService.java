@@ -3,6 +3,7 @@ package io.github.la.challenge.timer;
 import io.github.la.challenge.run.ServerFreezeService;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.World;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -83,6 +84,13 @@ public final class TimerService {
         return TimerFormatter.format(this.elapsedSeconds);
     }
 
+    public String displayText() {
+        if (!this.plugin.getConfig().getBoolean("timer.display.show-day-count", true)) {
+            return formatted();
+        }
+        return TimerFormatter.formatWithDay(worldDay(), this.elapsedSeconds);
+    }
+
     public void shutdown() {
         save();
         if (this.task != null) {
@@ -107,8 +115,16 @@ public final class TimerService {
     }
 
     private void render() {
-        Component label = this.style.render(formatted(), this.animationFrame);
+        Component label = this.style.render(displayText(), this.animationFrame);
         Bukkit.getOnlinePlayers().forEach(player -> player.sendActionBar(label));
+    }
+
+    private long worldDay() {
+        if (Bukkit.getWorlds().isEmpty()) {
+            return 1L;
+        }
+        World world = Bukkit.getWorlds().getFirst();
+        return Math.max(1L, (world.getFullTime() / 24_000L) + 1L);
     }
 
     private void save() {

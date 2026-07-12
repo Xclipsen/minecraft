@@ -5,6 +5,7 @@ import io.github.la.challenge.challenge.impl.NoJumpChallenge;
 import io.github.la.challenge.challenge.impl.RandomDropsChallenge;
 import io.github.la.challenge.challenge.impl.SameChunksChallenge;
 import io.github.la.challenge.command.CommandRouter;
+import io.github.la.challenge.command.UtilityCommandRouter;
 import io.github.la.challenge.gui.ChallengeMenuListener;
 import io.github.la.challenge.run.DeathSpectatorListener;
 import io.github.la.challenge.run.ServerFreezeService;
@@ -38,10 +39,21 @@ public final class LaChallengePlugin extends JavaPlugin {
             command.setExecutor(commandRouter);
             command.setTabCompleter(commandRouter);
         }
+        UtilityCommandRouter utilityCommandRouter = new UtilityCommandRouter();
+        registerUtilityCommand("ping", utilityCommandRouter);
+        registerUtilityCommand("tps", utilityCommandRouter);
 
         this.timerService.startTicker();
         this.freezeService.start();
         getLogger().info("Challenge system enabled.");
+    }
+
+    private void registerUtilityCommand(String name, UtilityCommandRouter router) {
+        PluginCommand command = getCommand(name);
+        if (command != null) {
+            command.setExecutor(router);
+            command.setTabCompleter(router);
+        }
     }
 
     @Override

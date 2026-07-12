@@ -3,6 +3,7 @@ timer:
   running: false
   display:
     style: blue
+    show-day-count: true
     animation-interval-ticks: 5
     styles:
       blue:
@@ -11,6 +12,13 @@ timer:
           - "#3B82F6"
           - "#60A5FA"
           - "#93C5FD"
+      red:
+        colors:
+          - "#7F1D1D"
+          - "#DC2626"
+          - "#EF4444"
+          - "#FCA5A5"
+          - "#F87171"
 commands:
   settings-locked: true
 death:

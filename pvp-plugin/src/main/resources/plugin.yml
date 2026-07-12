@@ -1,0 +1,23 @@
+name: LaPvP
+version: ${version}
+main: io.github.la.pvp.LaPvpPlugin
+api-version: '26.1.2'
+load: STARTUP
+description: PvP practice hub with kits, queues, duels, generated arenas, and YAML stats.
+author: la
+commands:
+  pvp:
+    description: Opens PvP menus and controls queues, matches, kits, and stats.
+    usage: /pvp <menu|kits|queue|leave|rematch|stats>
+    permission: lapvp.user
+  duel:
+    description: Sends or answers direct duel invites.
+    usage: /duel <player|accept|deny> [kit]
+    permission: lapvp.user
+permissions:
+  lapvp.user:
+    description: Allows using PvP practice.
+    default: true
+  lapvp.admin:
+    description: Allows admin PvP controls.
+    default: op

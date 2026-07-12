@@ -10,6 +10,12 @@ commands:
     usage: /challenge <start|pause|resume|stop|reset|status>
     aliases: [ch]
     permission: lachallengeplugin.admin
+  ping:
+    description: Shows your current server ping.
+    usage: /ping [player]
+  tps:
+    description: Shows server TPS and MSPT.
+    usage: /tps
 permissions:
   lachallengeplugin.admin:
     description: Allows managing challenges.

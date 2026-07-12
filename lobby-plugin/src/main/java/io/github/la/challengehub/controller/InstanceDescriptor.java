@@ -2,6 +2,7 @@ package io.github.la.challengehub.controller;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.UUID;
 import org.bukkit.Difficulty;
 
@@ -15,6 +16,7 @@ public record InstanceDescriptor(
     List<String> enabledChallengeIds,
     String host,
     int port,
+    OptionalLong levelSeed,
     InstanceStatus status,
     long pid,
     boolean ready,

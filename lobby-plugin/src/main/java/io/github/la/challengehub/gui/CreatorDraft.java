@@ -1,10 +1,11 @@
 package io.github.la.challengehub.gui;
 
+import io.github.la.challengehub.seed.SeedSearchCriteria;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import org.bukkit.Difficulty;
 
 public final class CreatorDraft {
@@ -14,6 +15,8 @@ public final class CreatorDraft {
     private final Map<String, String> challengeSettings = new LinkedHashMap<>();
     private String displayName;
     private Difficulty difficulty = Difficulty.NORMAL;
+    private boolean seedFinderEnabled;
+    private SeedSearchCriteria seedSearchCriteria = SeedSearchCriteria.defaults();
 
     public CreatorDraft(String displayName) {
         this.displayName = displayName;
@@ -86,5 +89,46 @@ public final class CreatorDraft {
             case NORMAL -> Difficulty.HARD;
             case HARD -> Difficulty.PEACEFUL;
         };
+    }
+
+    public boolean seedFinderEnabled() {
+        return this.seedFinderEnabled;
+    }
+
+    public void toggleSeedFinder() {
+        this.seedFinderEnabled = !this.seedFinderEnabled;
+    }
+
+    public SeedSearchCriteria seedSearchCriteria() {
+        return this.seedSearchCriteria;
+    }
+
+    public void toggleSeedVillage() {
+        this.seedSearchCriteria = this.seedSearchCriteria.withVillage(!this.seedSearchCriteria.village());
+    }
+
+    public void toggleSeedLavaPool() {
+        this.seedSearchCriteria = this.seedSearchCriteria.withLavaPool(!this.seedSearchCriteria.lavaPool());
+    }
+
+    public void toggleSeedRuinedPortal() {
+        this.seedSearchCriteria = this.seedSearchCriteria.withRuinedPortal(!this.seedSearchCriteria.ruinedPortal());
+    }
+
+    public void toggleSeedOcean() {
+        this.seedSearchCriteria = this.seedSearchCriteria.withOcean(!this.seedSearchCriteria.ocean());
+    }
+
+    public void toggleSeedGoodNether() {
+        this.seedSearchCriteria = this.seedSearchCriteria.withGoodNether(!this.seedSearchCriteria.goodNether());
+    }
+
+    public void cycleSeedTimeout() {
+        int next = switch (this.seedSearchCriteria.timeoutSeconds()) {
+            case 60 -> 120;
+            case 120 -> 300;
+            default -> 60;
+        };
+        this.seedSearchCriteria = this.seedSearchCriteria.withTimeoutSeconds(next);
     }
 }

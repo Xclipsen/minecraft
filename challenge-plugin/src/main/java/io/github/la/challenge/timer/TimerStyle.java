@@ -35,10 +35,32 @@ public final class TimerStyle {
 
     public Component render(String text, long frame) {
         Component result = Component.empty();
+        if (this.colors.size() == 1) {
+            return Component.text(text, this.colors.getFirst());
+        }
         for (int index = 0; index < text.length(); index++) {
-            int colorIndex = Math.floorMod(index + (int) frame, this.colors.size());
-            result = result.append(Component.text(String.valueOf(text.charAt(index)), this.colors.get(colorIndex)));
+            double characterProgress = text.length() <= 1 ? 0.0D : (double) index / (double) (text.length() - 1);
+            double progress = (characterProgress + (double) frame * 0.025D) % 1.0D;
+            result = result.append(Component.text(String.valueOf(text.charAt(index)), interpolatedColor(progress)));
         }
         return result;
+    }
+
+    private TextColor interpolatedColor(double progress) {
+        double scaled = progress * this.colors.size();
+        int firstIndex = (int) Math.floor(scaled) % this.colors.size();
+        int secondIndex = (firstIndex + 1) % this.colors.size();
+        double fraction = scaled - Math.floor(scaled);
+        TextColor first = this.colors.get(firstIndex);
+        TextColor second = this.colors.get(secondIndex);
+        return TextColor.color(
+            interpolate(first.red(), second.red(), fraction),
+            interpolate(first.green(), second.green(), fraction),
+            interpolate(first.blue(), second.blue(), fraction)
+        );
+    }
+
+    private static int interpolate(int first, int second, double fraction) {
+        return (int) Math.round(first + (second - first) * fraction);
     }
 }

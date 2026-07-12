@@ -6,6 +6,9 @@ import io.github.la.challengehub.controller.InstanceCreateOptions;
 import io.github.la.challengehub.controller.InstanceDescriptor;
 import io.github.la.challengehub.controller.InstanceStatus;
 import io.github.la.challengehub.proxy.HubProxyBridge;
+import io.github.la.challengehub.seed.SeedFinderService;
+import io.github.la.challengehub.seed.SeedSearchCriteria;
+import io.github.la.challengehub.seed.SeedSearchResult;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,6 +17,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,19 +27,22 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class HubMenuListener implements Listener {
     private final JavaPlugin plugin;
     private final ChallengeServerController controller;
     private final HubProxyBridge proxyBridge;
+    private final SeedFinderService seedFinderService;
     private final Map<UUID, CreatorDraft> drafts = new ConcurrentHashMap<>();
     private final Map<UUID, CreatorDraft> awaitingName = new ConcurrentHashMap<>();
 
-    public HubMenuListener(JavaPlugin plugin, ChallengeServerController controller, HubProxyBridge proxyBridge) {
+    public HubMenuListener(JavaPlugin plugin, ChallengeServerController controller, HubProxyBridge proxyBridge, SeedFinderService seedFinderService) {
         this.plugin = plugin;
         this.controller = controller;
         this.proxyBridge = proxyBridge;
+        this.seedFinderService = seedFinderService;
     }
 
     @EventHandler
@@ -87,6 +94,13 @@ public final class HubMenuListener implements Listener {
         });
     }
 
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        UUID playerUuid = event.getPlayer().getUniqueId();
+        this.awaitingName.remove(playerUuid);
+        this.seedFinderService.cancel(playerUuid);
+    }
+
     private void handleHubClick(InventoryClickEvent event, HubMenu menu) {
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) {
@@ -103,6 +117,10 @@ public final class HubMenuListener implements Listener {
             }
             if (action.type() == HubMenuActionType.HARDCORE) {
                 handleHardcoreClick(event, menu, player);
+                return;
+            }
+            if (action.type() == HubMenuActionType.PVP) {
+                handlePvpClick(event, menu, player);
                 return;
             }
             InstanceDescriptor instance = this.controller.instance(action.value()).orElse(null);
@@ -196,6 +214,48 @@ public final class HubMenuListener implements Listener {
         scheduleConnectWhenReady(player, instance);
     }
 
+    private void handlePvpClick(InventoryClickEvent event, HubMenu menu, Player player) throws IOException, ControllerException {
+        playClick(player);
+        if (event.isRightClick() && event.isShiftClick()) {
+            player.sendMessage("PvP practice is protected and cannot be deleted from the hub.");
+            return;
+        }
+
+        InstanceDescriptor instance = this.controller.ensurePvpInstance(player.getUniqueId(), player.getName());
+        if (event.isLeftClick() && event.isShiftClick()) {
+            this.controller.restartInstance(instance.id());
+            player.sendMessage("PvP practice is restarting.");
+            menu.render(player);
+            return;
+        }
+        if (event.isRightClick()) {
+            if (instance.status() == InstanceStatus.STOPPING) {
+                player.sendMessage("PvP practice is already stopping.");
+            } else if (instance.status() == InstanceStatus.ONLINE || instance.status() == InstanceStatus.STARTING || instance.status() == InstanceStatus.RESTARTING) {
+                this.controller.stopInstance(instance.id());
+                player.sendMessage("PvP practice is stopping.");
+            } else {
+                this.controller.startInstance(instance.id());
+                player.sendMessage("PvP practice is starting.");
+            }
+            menu.render(player);
+            return;
+        }
+
+        if (instance.status() == InstanceStatus.STOPPED || instance.status() == InstanceStatus.CRASHED) {
+            instance = this.controller.startInstance(instance.id());
+            player.sendMessage("PvP practice is starting. Connecting soon.");
+            InstanceDescriptor started = instance;
+            this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> scheduleConnectWhenReady(player, started), 40L);
+            return;
+        }
+        if (instance.status() == InstanceStatus.STOPPING) {
+            player.sendMessage("PvP practice is stopping.");
+            return;
+        }
+        scheduleConnectWhenReady(player, instance);
+    }
+
     private void handleDeleteConfirmClick(InventoryClickEvent event, DeleteConfirmMenu menu) {
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) {
@@ -284,6 +344,37 @@ public final class HubMenuListener implements Listener {
                     draft.cycleDifficulty();
                     openCreator(player);
                 }
+                case TOGGLE_SEEDFINDER -> {
+                    if (!this.seedFinderService.isAvailable() && !draft.seedFinderEnabled()) {
+                        player.sendMessage("Seedfinder unavailable. Run ./gradlew installLocalNetworkPlugins.");
+                    }
+                    draft.toggleSeedFinder();
+                    openCreator(player);
+                }
+                case TOGGLE_SEED_VILLAGE -> {
+                    draft.toggleSeedVillage();
+                    openCreator(player);
+                }
+                case TOGGLE_SEED_LAVA_POOL -> {
+                    draft.toggleSeedLavaPool();
+                    openCreator(player);
+                }
+                case TOGGLE_SEED_RUINED_PORTAL -> {
+                    draft.toggleSeedRuinedPortal();
+                    openCreator(player);
+                }
+                case TOGGLE_SEED_OCEAN -> {
+                    draft.toggleSeedOcean();
+                    openCreator(player);
+                }
+                case TOGGLE_SEED_GOOD_NETHER -> {
+                    draft.toggleSeedGoodNether();
+                    openCreator(player);
+                }
+                case CYCLE_SEED_TIMEOUT -> {
+                    draft.cycleSeedTimeout();
+                    openCreator(player);
+                }
                 case SET_NAME -> {
                     this.awaitingName.put(player.getUniqueId(), draft);
                     player.closeInventory();
@@ -366,7 +457,47 @@ public final class HubMenuListener implements Listener {
         if (displayName.isBlank()) {
             displayName = player.getName() + "-challenge";
         }
+        if (draft.seedFinderEnabled()) {
+            searchSeedThenCreate(player, draft, displayName, startAndJoin);
+            return;
+        }
+
         InstanceCreateOptions options = new InstanceCreateOptions(draft.difficulty(), draft.enabledChallengeIds(), draft.challengeSettings());
+        createWithOptions(player, draft, displayName, startAndJoin, options);
+    }
+
+    private void searchSeedThenCreate(Player player, CreatorDraft draft, String displayName, boolean startAndJoin) {
+        if (!this.seedFinderService.isAvailable()) {
+            player.sendMessage("Seedfinder unavailable. Run ./gradlew installLocalNetworkPlugins.");
+            return;
+        }
+        SeedSearchCriteria criteria = draft.seedSearchCriteria();
+        player.closeInventory();
+        player.sendMessage("Searching seed... Criteria: " + criteria.activeSummary() + ", timeout " + criteria.timeoutSeconds() + "s.");
+        this.seedFinderService.findSeed(player.getUniqueId(), criteria).whenComplete((result, throwable) -> this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+            Player online = this.plugin.getServer().getPlayer(player.getUniqueId());
+            if (online == null || !online.isOnline()) {
+                this.drafts.put(player.getUniqueId(), draft);
+                return;
+            }
+            if (throwable != null) {
+                this.drafts.put(player.getUniqueId(), draft);
+                online.sendMessage("Seed search failed: " + rootMessage(throwable));
+                return;
+            }
+            try {
+                online.sendMessage("Seed found: " + result.seed() + " | " + seedMatches(result));
+                InstanceCreateOptions options = new InstanceCreateOptions(draft.difficulty(), draft.enabledChallengeIds(), draft.challengeSettings())
+                    .withSeed(criteria, result);
+                createWithOptions(online, draft, displayName, startAndJoin, options);
+            } catch (ControllerException | IOException exception) {
+                this.drafts.put(player.getUniqueId(), draft);
+                online.sendMessage("ChallengeHub: " + exception.getMessage());
+            }
+        }));
+    }
+
+    private void createWithOptions(Player player, CreatorDraft draft, String displayName, boolean startAndJoin, InstanceCreateOptions options) throws IOException, ControllerException {
         InstanceDescriptor instance = this.controller.createInstance(draft.templateId(), draft.pluginIds(), player.getUniqueId(), player.getName(), displayName, options);
         this.drafts.remove(player.getUniqueId());
 
@@ -451,7 +582,7 @@ public final class HubMenuListener implements Listener {
 
     private void openCreator(Player player) throws IOException {
         CreatorDraft draft = draft(player);
-        player.openInventory(new CreateMenu(this.controller, draft, player).inventory());
+        player.openInventory(new CreateMenu(this.controller, draft, player, this.seedFinderService.isAvailable()).inventory());
     }
 
     private void openPresets(Player player) {
@@ -489,5 +620,24 @@ public final class HubMenuListener implements Listener {
             return cleaned.substring(0, 32);
         }
         return cleaned;
+    }
+
+    private static String seedMatches(SeedSearchResult result) {
+        if (result.matches().isEmpty()) {
+            return "no matches";
+        }
+        List<String> matches = result.matches().stream()
+            .filter(match -> !"spawn".equals(match.feature()))
+            .map(match -> match.feature() + " " + match.x() + " " + match.z())
+            .toList();
+        return matches.isEmpty() ? "spawn only" : String.join(", ", matches);
+    }
+
+    private static String rootMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null) {
+            current = current.getCause();
+        }
+        return current.getMessage() == null ? current.getClass().getSimpleName() : current.getMessage();
     }
 }

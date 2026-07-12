@@ -8,6 +8,9 @@ import io.github.la.challengehub.gui.HubHotbarListener;
 import io.github.la.challengehub.gui.HubMenu;
 import io.github.la.challengehub.gui.HubMenuListener;
 import io.github.la.challengehub.proxy.HubProxyBridge;
+import io.github.la.challengehub.seed.NativeSeedFinderService;
+import io.github.la.challengehub.seed.SeedFinderConfig;
+import io.github.la.challengehub.seed.SeedFinderService;
 import java.io.IOException;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.generator.ChunkGenerator;
@@ -18,6 +21,7 @@ public final class LaChallengeHubPlugin extends JavaPlugin {
     private final ChunkGenerator voidWorldGenerator = new VoidWorldGenerator();
     private ChallengeServerController controller;
     private HubProxyBridge proxyBridge;
+    private SeedFinderService seedFinderService;
 
     @Override
     public void onEnable() {
@@ -26,16 +30,18 @@ public final class LaChallengeHubPlugin extends JavaPlugin {
         NetworkLayout layout = NetworkLayout.fromConfig(this);
         this.controller = new FileChallengeServerController(this, layout);
         this.proxyBridge = new HubProxyBridge(this);
+        SeedFinderConfig seedFinderConfig = SeedFinderConfig.fromConfig(this, layout);
+        this.seedFinderService = new NativeSeedFinderService(this, layout, seedFinderConfig);
         this.proxyBridge.register();
 
-        HubMenuListener menuListener = new HubMenuListener(this, this.controller, this.proxyBridge);
+        HubMenuListener menuListener = new HubMenuListener(this, this.controller, this.proxyBridge, this.seedFinderService);
         getServer().getPluginManager().registerEvents(menuListener, this);
         getServer().getPluginManager().registerEvents(new HubHotbarListener(this, this.controller), this);
         getServer().getPluginManager().registerEvents(new VoidLobbyListener(this), this);
         scheduleVoidSpawnSetup();
         scheduleHubMenuRefresh();
 
-        HubCommand commandRouter = new HubCommand(this.controller, this.proxyBridge);
+        HubCommand commandRouter = new HubCommand(this, this.controller, this.proxyBridge, this.seedFinderService);
         PluginCommand command = getCommand("challengehub");
         if (command != null) {
             command.setExecutor(commandRouter);
@@ -49,6 +55,9 @@ public final class LaChallengeHubPlugin extends JavaPlugin {
     public void onDisable() {
         if (this.proxyBridge != null) {
             this.proxyBridge.unregister();
+        }
+        if (this.seedFinderService != null) {
+            this.seedFinderService.shutdown();
         }
     }
 

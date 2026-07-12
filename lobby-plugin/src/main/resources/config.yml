@@ -4,3 +4,20 @@ network:
   host: "127.0.0.1"
   instance-start-port: 25600
   max-instances: 8
+
+seedfinder:
+  enabled: true
+  minecraft-version: "1.21"
+  max-concurrent-jobs: 1
+  default-timeout-seconds: 60
+  max-timeout-seconds: 300
+  radii:
+    spawn: 384
+    village: 50
+    structure: 512
+    lava: 256
+    nether: 512
+  lava-validation:
+    enabled: true
+    max-candidates: 3
+    timeout-seconds: 60

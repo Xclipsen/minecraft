@@ -1,0 +1,44 @@
+world:
+  name: "pvp_world"
+  generate-default-arenas: true
+
+spawn:
+  x: 0.5
+  y: 80.0
+  z: 0.5
+  yaw: 0.0
+  pitch: 0.0
+
+duels:
+  countdown-seconds: 5
+  match-time-limit-seconds: 600
+  invite-ttl-seconds: 60
+  default-kit: "axe_shield"
+
+queue:
+  enabled: true
+  per-kit: true
+
+stats:
+  enabled: true
+  file: "stats.yml"
+
+arenas:
+  - id: "general-1"
+    type: "GENERAL"
+    center: { x: 100, y: 70, z: 0 }
+    radius: 28
+    spawn-a: { x: 84.5, y: 72, z: 0.5, yaw: -90, pitch: 0 }
+    spawn-b: { x: 116.5, y: 72, z: 0.5, yaw: 90, pitch: 0 }
+  - id: "mace-1"
+    type: "MACE"
+    center: { x: 200, y: 70, z: 0 }
+    radius: 30
+    spawn-a: { x: 184.5, y: 72, z: 0.5, yaw: -90, pitch: 0 }
+    spawn-b: { x: 216.5, y: 72, z: 0.5, yaw: 90, pitch: 0 }
+  - id: "crystal-1"
+    type: "CRYSTAL"
+    center: { x: 300, y: 70, z: 0 }
+    radius: 26
+    spawn-a: { x: 286.5, y: 72, z: 0.5, yaw: -90, pitch: 0 }
+    spawn-b: { x: 314.5, y: 72, z: 0.5, yaw: 90, pitch: 0 }

@@ -11,6 +11,10 @@ public record HubMenuAction(HubMenuActionType type, String value) {
         return new HubMenuAction(HubMenuActionType.HARDCORE, "");
     }
 
+    public static HubMenuAction pvp() {
+        return new HubMenuAction(HubMenuActionType.PVP, "");
+    }
+
     public static HubMenuAction instance(String instanceId) {
         return new HubMenuAction(HubMenuActionType.INSTANCE, instanceId);
     }

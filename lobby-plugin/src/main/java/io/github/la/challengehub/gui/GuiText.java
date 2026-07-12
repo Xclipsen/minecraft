@@ -39,6 +39,7 @@ final class GuiText {
         if (line.startsWith("Status:") || line.startsWith("Current:") || line.startsWith("Selected:")
             || line.startsWith("Mode:") || line.startsWith("Reset:")
             || line.startsWith("Name:") || line.startsWith("Difficulty:") || line.startsWith("Challenges:")
+            || line.startsWith("Seed:") || line.startsWith("Criteria:") || line.startsWith("Timeout:")
             || line.startsWith("Port:") || line.startsWith("ID:")) {
             return NamedTextColor.WHITE;
         }

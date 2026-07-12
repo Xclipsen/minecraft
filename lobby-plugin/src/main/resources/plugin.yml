@@ -8,7 +8,7 @@ author: la
 commands:
   challengehub:
     description: Opens and controls the challenge hub.
-    usage: /challengehub <menu|templates|plugins|list|overview|create|start|stop|restart|delete|join>
+    usage: /challengehub <menu|templates|plugins|list|overview|create|seedfind|start|stop|restart|delete|join>
     aliases: [chub]
     permission: challengehub.user
 permissions:

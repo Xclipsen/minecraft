@@ -51,6 +51,7 @@ public final class HubMenu implements InventoryHolder {
         List<InstanceDescriptor> instances = this.controller.listInstances();
         renderOverview(instances);
         renderHardcoreServer(instances);
+        renderPvpServer(instances);
         renderChallengeServers(instances);
 
         this.inventory.setItem(49, item(Material.EMERALD, "Create Challenge Server", NamedTextColor.GREEN, List.of(
@@ -85,14 +86,23 @@ public final class HubMenu implements InventoryHolder {
         Optional<InstanceDescriptor> hardcore = instances.stream()
             .filter(instance -> ChallengeServerController.HARDCORE_INSTANCE_ID.equalsIgnoreCase(instance.id()))
             .findFirst();
-        this.inventory.setItem(13, hardcore.map(this::hardcoreItem).orElseGet(this::emptyHardcoreItem));
-        this.actions.put(13, HubMenuAction.hardcore());
+        this.inventory.setItem(11, hardcore.map(this::hardcoreItem).orElseGet(this::emptyHardcoreItem));
+        this.actions.put(11, HubMenuAction.hardcore());
+    }
+
+    private void renderPvpServer(List<InstanceDescriptor> instances) {
+        Optional<InstanceDescriptor> pvp = instances.stream()
+            .filter(instance -> ChallengeServerController.PVP_INSTANCE_ID.equalsIgnoreCase(instance.id()))
+            .findFirst();
+        this.inventory.setItem(15, pvp.map(this::pvpItem).orElseGet(this::emptyPvpItem));
+        this.actions.put(15, HubMenuAction.pvp());
     }
 
     private void renderChallengeServers(List<InstanceDescriptor> allInstances) {
         int[] slots = {28, 29, 30, 31, 32, 33, 34, 37, 38, 39, 40, 41, 42, 43};
         List<InstanceDescriptor> instances = allInstances.stream()
             .filter(instance -> !ChallengeServerController.HARDCORE_INSTANCE_ID.equalsIgnoreCase(instance.id()))
+            .filter(instance -> !ChallengeServerController.PVP_INSTANCE_ID.equalsIgnoreCase(instance.id()))
             .toList();
         for (int index = 0; index < Math.min(instances.size(), slots.length); index++) {
             InstanceDescriptor instance = instances.get(index);
@@ -118,6 +128,18 @@ public final class HubMenu implements InventoryHolder {
         ));
     }
 
+    private ItemStack emptyPvpItem() {
+        return item(Material.DIAMOND_SWORD, "PvP Practice", NamedTextColor.GOLD, List.of(
+            "Status: Not created",
+            "Mode: 1v1 practice hub",
+            "",
+            "Left-click: Create and join",
+            "Right-click: Create and start",
+            "Shift-left-click: Restart",
+            "Shift-right-click: Protected"
+        ));
+    }
+
     private ItemStack hardcoreItem(InstanceDescriptor instance) {
         List<String> lore = new ArrayList<>();
         lore.add("ID: " + instance.id());
@@ -135,6 +157,24 @@ public final class HubMenu implements InventoryHolder {
         lore.add("Shift-right-click: Reset");
         lore.add("Reset: 10s confirm required");
         return item(Material.NETHERITE_SWORD, "Hardcore Server", color(instance.status()), lore);
+    }
+
+    private ItemStack pvpItem(InstanceDescriptor instance) {
+        List<String> lore = new ArrayList<>();
+        lore.add("ID: " + instance.id());
+        lore.add("Status: " + instance.status().label());
+        lore.add("Detail: " + instance.status().detail());
+        lore.add("PID: " + pidLabel(instance));
+        lore.add("Ready: " + readyLabel(instance));
+        lore.add("Since: " + sinceLabel(instance));
+        lore.add("Port: " + instance.port());
+        lore.add("Mode: Practice 1v1");
+        lore.add("");
+        lore.add("Left-click: Join");
+        lore.add("Right-click: Start or stop");
+        lore.add("Shift-left-click: Restart");
+        lore.add("Shift-right-click: Protected");
+        return item(Material.DIAMOND_SWORD, "PvP Practice", color(instance.status()), lore);
     }
 
     private ItemStack instanceItem(InstanceDescriptor instance) {

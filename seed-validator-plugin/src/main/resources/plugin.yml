@@ -1,0 +1,6 @@
+name: LaSeedValidator
+version: ${version}
+main: io.github.la.seedvalidator.LaSeedValidatorPlugin
+api-version: '26.1.2'
+description: Temporary block-level validator for ChallengeHub seed searches.
+author: la

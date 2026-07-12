@@ -19,12 +19,18 @@ import org.bukkit.inventory.meta.ItemMeta;
 public final class CreateMenu implements InventoryHolder {
     private final ChallengeServerController controller;
     private final CreatorDraft draft;
+    private final boolean seedFinderAvailable;
     private final Inventory inventory;
     private final Map<Integer, CreateMenuAction> actions = new HashMap<>();
 
     public CreateMenu(ChallengeServerController controller, CreatorDraft draft, Player viewer) throws IOException {
+        this(controller, draft, viewer, true);
+    }
+
+    public CreateMenu(ChallengeServerController controller, CreatorDraft draft, Player viewer, boolean seedFinderAvailable) throws IOException {
         this.controller = controller;
         this.draft = draft;
+        this.seedFinderAvailable = seedFinderAvailable;
         this.inventory = Bukkit.createInventory(this, 54, GuiText.title("Server Creator", NamedTextColor.DARK_AQUA));
         render(viewer);
     }
@@ -50,6 +56,7 @@ public final class CreateMenu implements InventoryHolder {
         renderBackground();
         this.inventory.setItem(4, item(Material.NETHER_STAR, "Server Creator", NamedTextColor.AQUA, summaryLore()));
         renderSettings();
+        renderSeedfinder();
         renderActions();
     }
 
@@ -81,6 +88,37 @@ public final class CreateMenu implements InventoryHolder {
             "Visual: Active presets glow"
         )));
         this.actions.put(24, CreateMenuAction.simple(CreateMenuActionType.OPEN_CHALLENGE_PRESETS));
+    }
+
+    private void renderSeedfinder() {
+        boolean enabled = this.draft.seedFinderEnabled();
+        this.inventory.setItem(28, item(Material.ENDER_EYE, enabled ? "Seedfinder: On" : "Seedfinder: Off", enabled ? NamedTextColor.GREEN : NamedTextColor.GRAY, List.of(
+            "Status: " + (this.seedFinderAvailable ? (enabled ? "Enabled" : "Disabled") : "Seedfinder unavailable"),
+            "Action: Toggle seed search",
+            "Create: " + (enabled ? "Search first" : "Use random seed")
+        )));
+        this.actions.put(28, CreateMenuAction.simple(CreateMenuActionType.TOGGLE_SEEDFINDER));
+
+        this.inventory.setItem(29, seedCriterionItem(Material.BELL, "Village", this.draft.seedSearchCriteria().village()));
+        this.actions.put(29, CreateMenuAction.simple(CreateMenuActionType.TOGGLE_SEED_VILLAGE));
+
+        this.inventory.setItem(30, seedCriterionItem(Material.LAVA_BUCKET, "Lava Pool", this.draft.seedSearchCriteria().lavaPool()));
+        this.actions.put(30, CreateMenuAction.simple(CreateMenuActionType.TOGGLE_SEED_LAVA_POOL));
+
+        this.inventory.setItem(31, seedCriterionItem(Material.CRYING_OBSIDIAN, "Ruined Portal", this.draft.seedSearchCriteria().ruinedPortal()));
+        this.actions.put(31, CreateMenuAction.simple(CreateMenuActionType.TOGGLE_SEED_RUINED_PORTAL));
+
+        this.inventory.setItem(32, seedCriterionItem(Material.KELP, "Ocean", this.draft.seedSearchCriteria().ocean()));
+        this.actions.put(32, CreateMenuAction.simple(CreateMenuActionType.TOGGLE_SEED_OCEAN));
+
+        this.inventory.setItem(33, seedCriterionItem(Material.NETHER_BRICKS, "Good Nether", this.draft.seedSearchCriteria().goodNether()));
+        this.actions.put(33, CreateMenuAction.simple(CreateMenuActionType.TOGGLE_SEED_GOOD_NETHER));
+
+        this.inventory.setItem(34, item(Material.CLOCK, "Timeout: " + this.draft.seedSearchCriteria().timeoutSeconds() + "s", NamedTextColor.YELLOW, List.of(
+            "Current: " + this.draft.seedSearchCriteria().timeoutSeconds() + "s",
+            "Action: Cycle 60s / 120s / 300s"
+        )));
+        this.actions.put(34, CreateMenuAction.simple(CreateMenuActionType.CYCLE_SEED_TIMEOUT));
     }
 
     private void renderActions() {
@@ -115,8 +153,20 @@ public final class CreateMenu implements InventoryHolder {
         lore.add("Name: " + valueOrDash(this.draft.displayName()));
         lore.add("Difficulty: " + difficultyLabel());
         lore.add("Challenges: " + enabledChallengeSummary());
+        lore.add("Seed: " + seedSummary());
+        if (this.draft.seedFinderEnabled()) {
+            lore.add("Criteria: " + this.draft.seedSearchCriteria().activeSummary());
+            lore.add("Timeout: " + this.draft.seedSearchCriteria().timeoutSeconds() + "s");
+        }
         lore.add("Settings: Locked after creation");
         return lore;
+    }
+
+    private String seedSummary() {
+        if (!this.draft.seedFinderEnabled()) {
+            return "Random";
+        }
+        return this.seedFinderAvailable ? "Seedfinder" : "Seedfinder unavailable";
     }
 
     private String enabledChallengeSummary() {
@@ -162,6 +212,13 @@ public final class CreateMenu implements InventoryHolder {
         meta.lore(GuiText.lore(loreLines));
         stack.setItemMeta(meta);
         return stack;
+    }
+
+    private static ItemStack seedCriterionItem(Material material, String name, boolean enabled) {
+        return item(material, name + ": " + (enabled ? "On" : "Off"), enabled ? NamedTextColor.GREEN : NamedTextColor.GRAY, List.of(
+            "Status: " + (enabled ? "Required" : "Ignored"),
+            "Action: Toggle"
+        ));
     }
 
     private static ItemStack pane(Material material) {

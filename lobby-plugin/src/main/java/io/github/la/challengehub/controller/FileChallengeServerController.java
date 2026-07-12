@@ -16,6 +16,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
@@ -131,6 +132,18 @@ public final class FileChallengeServerController implements ChallengeServerContr
         properties.setProperty("pluginIds", String.join(",", effectivePluginIds));
         properties.setProperty("difficulty", createOptions.difficulty().name());
         properties.setProperty("enabledChallengeIds", String.join(",", createOptions.enabledChallengeIds()));
+        if (createOptions.levelSeed().isPresent()) {
+            properties.setProperty("levelSeed", Long.toString(createOptions.levelSeed().getAsLong()));
+        }
+        if (createOptions.seedSearchCriteria() != null) {
+            properties.setProperty("seedCriteria", createOptions.seedSearchCriteria().toMetadataString());
+        }
+        if (createOptions.seedSearchResult() != null) {
+            properties.setProperty("seedMatches", createOptions.seedSearchResult().matchesMetadata());
+            properties.setProperty("seedSearchSource", createOptions.seedSearchResult().source());
+            properties.setProperty("seedSearchScore", Integer.toString(createOptions.seedSearchResult().score()));
+            properties.setProperty("seedSearchDurationMillis", Long.toString(createOptions.seedSearchResult().durationMillis()));
+        }
         properties.setProperty("host", this.layout.host());
         properties.setProperty("port", Integer.toString(port));
         properties.setProperty("status", InstanceStatus.STOPPED.name());
@@ -200,9 +213,10 @@ public final class FileChallengeServerController implements ChallengeServerContr
 
         int port = allocatePort();
         copyTemplate(template, instance, ChallengeServerController.HARDCORE_INSTANCE_ID, port, new InstanceCreateOptions(Difficulty.HARD, List.of()));
-        removeChallengePluginFromHardcore(instance);
+        installHardcoreChallengePlugin(instance);
         writeHardcoreServerProperties(instance);
-        writeOwnerAccess(instance, ownerUuid, ownerName);
+        writeHardcoreChallengePluginConfig(instance, true);
+        writeHardcoreAccess(instance, ownerUuid, ownerName);
         writeStartScript(instance, true);
 
         Properties properties = new Properties();
@@ -211,7 +225,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
         properties.setProperty("ownerUuid", ownerUuid.toString());
         properties.setProperty("ownerName", ownerName);
         properties.setProperty("templateId", template.getFileName().toString());
-        properties.setProperty("pluginIds", "");
+        properties.setProperty("pluginIds", ChallengeServerController.CORE_CHALLENGE_PLUGIN_ID);
         properties.setProperty("difficulty", Difficulty.HARD.name());
         properties.setProperty("enabledChallengeIds", "");
         properties.setProperty("type", "hardcore");
@@ -225,11 +239,66 @@ public final class FileChallengeServerController implements ChallengeServerContr
             .orElseThrow(() -> new ControllerException("Hardcore instance was created, but metadata is missing."));
     }
 
+    @Override
+    public InstanceDescriptor ensurePvpInstance(UUID ownerUuid, String ownerName) throws IOException, ControllerException {
+        Optional<InstanceDescriptor> existing = instance(ChallengeServerController.PVP_INSTANCE_ID);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        if (listInstances().size() >= this.layout.maxInstances()) {
+            throw new ControllerException("Maximum local instance count reached: " + this.layout.maxInstances());
+        }
+
+        Path template = hardcoreTemplate();
+        Path instance = instancePath(ChallengeServerController.PVP_INSTANCE_ID);
+        Files.createDirectories(instance);
+        Files.createDirectories(instance.resolve("plugins"));
+        Files.createDirectories(instance.resolve("config"));
+        Files.createDirectories(instance.resolve("logs"));
+
+        int port = allocatePort();
+        copyTemplate(template, instance, ChallengeServerController.PVP_INSTANCE_ID, port, InstanceCreateOptions.defaults());
+        removeChallengePluginFromSpecialInstance(instance);
+        copyPvpPlugin(instance.resolve("plugins"));
+        writePvpServerProperties(instance);
+        writePvpBukkitConfig(instance);
+        writeOwnerAccess(instance, ownerUuid, ownerName);
+        writeStartScript(instance, false);
+
+        Properties properties = new Properties();
+        properties.setProperty("id", ChallengeServerController.PVP_INSTANCE_ID);
+        properties.setProperty("displayName", "PvP Practice");
+        properties.setProperty("ownerUuid", ownerUuid.toString());
+        properties.setProperty("ownerName", ownerName);
+        properties.setProperty("templateId", template.getFileName().toString());
+        properties.setProperty("pluginIds", ChallengeServerController.PVP_PLUGIN_ID);
+        properties.setProperty("difficulty", Difficulty.NORMAL.name());
+        properties.setProperty("enabledChallengeIds", "");
+        properties.setProperty("type", "pvp");
+        properties.setProperty("host", this.layout.host());
+        properties.setProperty("port", Integer.toString(port));
+        properties.setProperty("status", InstanceStatus.STOPPED.name());
+        properties.setProperty(STATUS_CHANGED_AT_PROPERTY, Long.toString(System.currentTimeMillis()));
+        storeProperties(instance, properties);
+
+        return descriptor(instance)
+            .orElseThrow(() -> new ControllerException("PvP instance was created, but metadata is missing."));
+    }
+
     private void refreshInstancePlugins(Path instance, Properties properties) throws IOException, ControllerException {
         List<String> pluginIds = splitList(properties.getProperty("pluginIds", ""));
         if ("hardcore".equalsIgnoreCase(properties.getProperty("type", ""))) {
-            removeChallengePluginFromHardcore(instance);
+            installHardcoreChallengePlugin(instance);
             writeHardcoreServerProperties(instance);
+            writeHardcoreChallengePluginConfig(instance, false);
+            writeHardcoreAccess(instance, properties);
+            return;
+        }
+        if ("pvp".equalsIgnoreCase(properties.getProperty("type", ""))) {
+            removeChallengePluginFromSpecialInstance(instance);
+            copyPvpPlugin(instance.resolve("plugins"));
+            writePvpServerProperties(instance);
+            writePvpBukkitConfig(instance);
             return;
         }
         if (pluginIds.isEmpty()) {
@@ -307,9 +376,11 @@ public final class FileChallengeServerController implements ChallengeServerContr
         deleteIfExists(instance.resolve("banned-ips.json"));
         deleteIfExists(instance.resolve("banned-players.json"));
         deleteIfExists(instance.resolve("whitelist.json"));
+        installHardcoreChallengePlugin(instance);
         writeHardcoreServerProperties(instance);
+        writeHardcoreChallengePluginConfig(instance, true);
         try {
-            writeOwnerAccess(instance, UUID.fromString(properties.getProperty("ownerUuid")), properties.getProperty("ownerName"));
+            writeHardcoreAccess(instance, UUID.fromString(properties.getProperty("ownerUuid")), properties.getProperty("ownerName"));
         } catch (IllegalArgumentException exception) {
             throw new ControllerException("The hardcore owner UUID is invalid.");
         }
@@ -325,6 +396,9 @@ public final class FileChallengeServerController implements ChallengeServerContr
     public boolean deleteInstance(String instanceId) throws IOException, ControllerException {
         if (ChallengeServerController.HARDCORE_INSTANCE_ID.equalsIgnoreCase(instanceId)) {
             throw new ControllerException("The hardcore server is protected. Use reset instead.");
+        }
+        if (ChallengeServerController.PVP_INSTANCE_ID.equalsIgnoreCase(instanceId)) {
+            throw new ControllerException("The PvP practice server is protected.");
         }
         Path instance = instancePath(instanceId);
         if (!Files.exists(instance)) {
@@ -349,7 +423,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
             .replace("{instance_id}", instanceId)
             .replace("{host}", this.layout.host())
             .replace("{port}", Integer.toString(port));
-        Files.writeString(instance.resolve("server.properties"), withDifficulty(serverProperties, options.difficulty()));
+        Files.writeString(instance.resolve("server.properties"), serverPropertiesWithOptions(serverProperties, options));
     }
 
     private Path hardcoreTemplate() throws IOException, ControllerException {
@@ -364,9 +438,13 @@ public final class FileChallengeServerController implements ChallengeServerContr
         return templates.get(0).path();
     }
 
-    private void removeChallengePluginFromHardcore(Path instance) throws IOException, ControllerException {
+    private void removeChallengePluginFromSpecialInstance(Path instance) throws IOException, ControllerException {
         deleteIfExists(instance.resolve("plugins").resolve(ChallengeServerController.CORE_CHALLENGE_PLUGIN_ID + ".jar"));
         deleteIfExists(instance.resolve("plugins").resolve("LaChallengePlugin"));
+    }
+
+    private void installHardcoreChallengePlugin(Path instance) throws IOException, ControllerException {
+        copySelectedPlugins(List.of(ChallengeServerController.CORE_CHALLENGE_PLUGIN_ID), instance.resolve("plugins"));
     }
 
     private void writeHardcoreServerProperties(Path instance) throws IOException {
@@ -392,6 +470,49 @@ public final class FileChallengeServerController implements ChallengeServerContr
         }
     }
 
+    private void writePvpServerProperties(Path instance) throws IOException {
+        Path propertiesPath = instance.resolve("server.properties");
+        Properties serverProperties = new Properties();
+        if (Files.isRegularFile(propertiesPath)) {
+            try (InputStream input = Files.newInputStream(propertiesPath)) {
+                serverProperties.load(input);
+            }
+        }
+        serverProperties.setProperty("motd", "PvP Practice");
+        serverProperties.setProperty("server-ip", this.layout.host());
+        serverProperties.setProperty("level-name", "pvp_world");
+        serverProperties.setProperty("level-type", "minecraft:normal");
+        serverProperties.setProperty("generate-structures", "false");
+        serverProperties.setProperty("pvp", "true");
+        serverProperties.setProperty("gamemode", "adventure");
+        serverProperties.setProperty("difficulty", "normal");
+        serverProperties.setProperty("white-list", "false");
+        serverProperties.setProperty("enforce-whitelist", "false");
+        serverProperties.setProperty("spawn-protection", "0");
+        serverProperties.setProperty("online-mode", "false");
+        try (OutputStream output = Files.newOutputStream(propertiesPath)) {
+            serverProperties.store(output, "PvP practice server properties");
+        }
+    }
+
+    private void writePvpBukkitConfig(Path instance) throws IOException {
+        Path bukkitPath = instance.resolve("bukkit.yml");
+        YamlConfiguration config = new YamlConfiguration();
+        if (Files.isRegularFile(bukkitPath)) {
+            try {
+                config.load(bukkitPath.toFile());
+            } catch (InvalidConfigurationException exception) {
+                this.plugin.getLogger().warning("Could not parse bukkit.yml for PvP instance, rewriting generator section: " + exception.getMessage());
+            }
+        }
+        config.set("worlds.pvp_world.generator", "LaPvP:void");
+        try {
+            config.save(bukkitPath.toFile());
+        } catch (IOException exception) {
+            throw new IOException("Could not write PvP bukkit.yml generator config", exception);
+        }
+    }
+
     private void copySelectedPlugins(List<String> pluginIds, Path targetPlugins) throws IOException, ControllerException {
         for (String pluginId : pluginIds) {
             Path jar = pluginJar(pluginId);
@@ -399,12 +520,23 @@ public final class FileChallengeServerController implements ChallengeServerContr
         }
     }
 
-    private String withDifficulty(String serverPropertiesText, Difficulty difficulty) throws IOException {
+    private void copyPvpPlugin(Path targetPlugins) throws IOException, ControllerException {
+        Path jar = pvpPluginJar();
+        Files.createDirectories(targetPlugins);
+        Files.copy(jar, targetPlugins.resolve(jar.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    static String serverPropertiesWithOptions(String serverPropertiesText, InstanceCreateOptions options) throws IOException {
         Properties serverProperties = new Properties();
         serverProperties.load(new StringReader(serverPropertiesText));
-        serverProperties.setProperty("difficulty", difficulty.name().toLowerCase(Locale.ROOT));
+        serverProperties.setProperty("difficulty", options.difficulty().name().toLowerCase(Locale.ROOT));
         serverProperties.setProperty("white-list", "true");
         serverProperties.setProperty("enforce-whitelist", "true");
+        if (options.levelSeed().isPresent()) {
+            serverProperties.setProperty("level-seed", Long.toString(options.levelSeed().getAsLong()));
+        } else {
+            serverProperties.remove("level-seed");
+        }
         StringWriter writer = new StringWriter();
         serverProperties.store(writer, "Minecraft server properties");
         return writer.toString();
@@ -428,6 +560,38 @@ public final class FileChallengeServerController implements ChallengeServerContr
         }
 
         Path configPath = instance.resolve("plugins").resolve("LaChallengePlugin").resolve("config.yml");
+        Files.createDirectories(configPath.getParent());
+        config.save(configPath.toFile());
+    }
+
+    private void writeHardcoreChallengePluginConfig(Path instance, boolean freshRun) throws IOException, ControllerException {
+        Path challengeJar = instance.resolve("plugins").resolve(ChallengeServerController.CORE_CHALLENGE_PLUGIN_ID + ".jar");
+        YamlConfiguration config = loadChallengeDefaultConfig(challengeJar);
+        Path configPath = instance.resolve("plugins").resolve("LaChallengePlugin").resolve("config.yml");
+        if (Files.isRegularFile(configPath) && !freshRun) {
+            try {
+                config.load(configPath.toFile());
+            } catch (InvalidConfigurationException exception) {
+                throw new ControllerException("Hardcore challenge config.yml is invalid: " + exception.getMessage());
+            }
+        }
+        if (freshRun || !Files.isRegularFile(configPath)) {
+            config.set("timer.elapsed-seconds", 0L);
+            config.set("timer.running", true);
+        }
+        config.set("timer.display.style", "red");
+        config.set("timer.display.show-day-count", true);
+        config.set("commands.settings-locked", true);
+        config.set("death.spectator-on-lethal-damage", true);
+        config.set("death.title", "Hardcore run ended");
+
+        ConfigurationSection challenges = config.getConfigurationSection("challenges");
+        if (challenges != null) {
+            for (String challengeId : challenges.getKeys(false)) {
+                config.set("challenges." + challengeId + ".enabled", false);
+            }
+        }
+
         Files.createDirectories(configPath.getParent());
         config.save(configPath.toFile());
     }
@@ -485,6 +649,15 @@ public final class FileChallengeServerController implements ChallengeServerContr
         return jar;
     }
 
+    private Path pvpPluginJar() throws ControllerException {
+        Path pluginDir = this.layout.root().resolve("pvp-jars").normalize();
+        Path jar = pluginDir.resolve(ChallengeServerController.PVP_PLUGIN_ID + ".jar").normalize();
+        if (!jar.startsWith(pluginDir) || !Files.isRegularFile(jar)) {
+            throw new ControllerException("PvP plugin is missing in the local catalog: " + ChallengeServerController.PVP_PLUGIN_ID + ".jar. Run ./gradlew installLocalNetworkPlugins.");
+        }
+        return jar;
+    }
+
     private void writeOwnerAccess(Path instance, UUID ownerUuid, String ownerName) throws IOException {
         String safeName = ownerName == null || ownerName.isBlank() ? "Owner" : ownerName.replaceAll("[^A-Za-z0-9_]", "");
         Files.writeString(instance.resolve("ops.json"), """
@@ -505,6 +678,27 @@ public final class FileChallengeServerController implements ChallengeServerContr
               }
             ]
             """.formatted(ownerUuid, safeName));
+    }
+
+    private void writeHardcoreAccess(Path instance, UUID ownerUuid, String ownerName) throws IOException {
+        String safeName = ownerName == null || ownerName.isBlank() ? "Owner" : ownerName.replaceAll("[^A-Za-z0-9_]", "");
+        Files.writeString(instance.resolve("ops.json"), "[]\n");
+        Files.writeString(instance.resolve("whitelist.json"), """
+            [
+              {
+                "uuid": "%s",
+                "name": "%s"
+              }
+            ]
+            """.formatted(ownerUuid, safeName));
+    }
+
+    private void writeHardcoreAccess(Path instance, Properties properties) throws IOException, ControllerException {
+        try {
+            writeHardcoreAccess(instance, UUID.fromString(properties.getProperty("ownerUuid")), properties.getProperty("ownerName"));
+        } catch (IllegalArgumentException exception) {
+            throw new ControllerException("The hardcore owner UUID is invalid.");
+        }
     }
 
     private void copyConfigTemplates(Path source, Path target) throws IOException {
@@ -606,6 +800,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
             splitList(properties.getProperty("enabledChallengeIds", "")),
             properties.getProperty("host", this.layout.host()),
             Integer.parseInt(properties.getProperty("port", "0")),
+            levelSeed(properties.getProperty("levelSeed")),
             status,
             pid,
             runtime.ready(),
@@ -874,6 +1069,17 @@ public final class FileChallengeServerController implements ChallengeServerContr
             return Optional.of(Long.parseLong(rawPid));
         } catch (NumberFormatException ignored) {
             return Optional.empty();
+        }
+    }
+
+    private static OptionalLong levelSeed(String rawSeed) {
+        if (rawSeed == null || rawSeed.isBlank()) {
+            return OptionalLong.empty();
+        }
+        try {
+            return OptionalLong.of(Long.parseLong(rawSeed));
+        } catch (NumberFormatException ignored) {
+            return OptionalLong.empty();
         }
     }
 

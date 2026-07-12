@@ -8,6 +8,8 @@ import java.util.UUID;
 public interface ChallengeServerController {
     String CORE_CHALLENGE_PLUGIN_ID = "la-challenge";
     String HARDCORE_INSTANCE_ID = "hardcore";
+    String PVP_INSTANCE_ID = "pvp";
+    String PVP_PLUGIN_ID = "la-pvp";
 
     List<TemplateDescriptor> listTemplates() throws IOException;
 
@@ -21,6 +23,8 @@ public interface ChallengeServerController {
         throws IOException, ControllerException;
 
     InstanceDescriptor ensureHardcoreInstance(UUID ownerUuid, String ownerName) throws IOException, ControllerException;
+
+    InstanceDescriptor ensurePvpInstance(UUID ownerUuid, String ownerName) throws IOException, ControllerException;
 
     InstanceDescriptor startInstance(String instanceId) throws IOException, ControllerException;
 

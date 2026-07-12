@@ -65,7 +65,7 @@ public final class CommandRouter implements CommandExecutor, TabCompleter {
                 this.timer.reset();
                 broadcast("Timer reset.");
             }
-            case "status" -> sender.sendMessage("Timer: " + this.timer.formatted() + timerState());
+            case "status" -> sender.sendMessage("Timer: " + this.timer.displayText() + timerState());
             case "toggle" -> toggle(sender, args);
             case "exclude" -> exclude(sender, args);
             default -> sender.sendMessage("Usage: /challenge <" + String.join("|", locked ? TIMER_SUBCOMMANDS : SUBCOMMANDS) + ">");

@@ -6,3 +6,7 @@ build/
 
 *.log
 *.pid
+
+tools/seedfinder-cubiomes/build/
+third_party/cubiomes/*.o
+third_party/cubiomes/*.a
