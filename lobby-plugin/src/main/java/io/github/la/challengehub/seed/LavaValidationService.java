@@ -121,6 +121,7 @@ final class LavaValidationService {
             gamemode=spectator
             difficulty=normal
             generate-structures=true
+            max-tick-time=-1
             spawn-protection=0
             view-distance=8
             simulation-distance=4

@@ -170,7 +170,8 @@ public final class NativeSeedFinderService implements SeedFinderService {
                 throw new SeedSearchException("Lava validation failed: " + exception.getMessage(), exception);
             }
         }
-        throw new SeedSearchException("No candidate passed exact lava-pool validation.");
+        throw new SeedSearchException("No validated surface lava pool found after checking " + limited.size()
+            + " seed candidates. Try again or disable Lava Pool for this create.");
     }
 
     private List<String> nativeCommand(SeedSearchCriteria criteria) {
@@ -191,7 +192,7 @@ public final class NativeSeedFinderService implements SeedFinderService {
         command.add("--timeout");
         command.add(Integer.toString(criteria.timeoutSeconds()));
         command.add("--candidates");
-        command.add(Integer.toString(criteria.lavaPool() ? this.config.lavaValidationMaxCandidates() : 1));
+        command.add(Integer.toString(criteria.lavaPool() ? lavaCandidateCount(criteria) : 1));
         if (criteria.village()) {
             command.add("--village");
         }
@@ -208,6 +209,11 @@ public final class NativeSeedFinderService implements SeedFinderService {
             command.add("--good-nether");
         }
         return command;
+    }
+
+    private int lavaCandidateCount(SeedSearchCriteria criteria) {
+        int timeoutScaled = Math.max(4, criteria.timeoutSeconds() / 30);
+        return Math.min(this.config.lavaValidationMaxCandidates(), timeoutScaled);
     }
 
     private record RunningJob(CompletableFuture<SeedSearchResult> future, AtomicReference<Process> process) {

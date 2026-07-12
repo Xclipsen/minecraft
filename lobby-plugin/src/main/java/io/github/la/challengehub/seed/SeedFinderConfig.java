@@ -34,8 +34,8 @@ public record SeedFinderConfig(
             clamp(plugin.getConfig().getInt("seedfinder.radii.lava", 256), 16, 2048),
             clamp(plugin.getConfig().getInt("seedfinder.radii.nether", 512), 16, 4096),
             plugin.getConfig().getBoolean("seedfinder.lava-validation.enabled", true),
-            clamp(plugin.getConfig().getInt("seedfinder.lava-validation.max-candidates", 5), 1, 16),
-            clamp(plugin.getConfig().getInt("seedfinder.lava-validation.timeout-seconds", 90), 5, 600),
+            clamp(plugin.getConfig().getInt("seedfinder.lava-validation.max-candidates", 10), 1, 32),
+            clamp(plugin.getConfig().getInt("seedfinder.lava-validation.timeout-seconds", 20), 5, 120),
             layout.root().resolve("tools").resolve("seedfinder").resolve("seedfinder").normalize(),
             layout.root().resolve("tools").resolve("seed-validator").resolve("la-seed-validator.jar").normalize()
         );

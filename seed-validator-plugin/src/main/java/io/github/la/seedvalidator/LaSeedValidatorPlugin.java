@@ -105,7 +105,7 @@ public final class LaSeedValidatorPlugin extends JavaPlugin {
     }
 
     private final class LavaScan implements Runnable {
-        private static final int CHUNKS_PER_TICK = 2;
+        private static final int CHUNKS_PER_TICK = 96;
         private final World world;
         private final Location spawn;
         private final int radius;
@@ -151,7 +151,7 @@ public final class LaSeedValidatorPlugin extends JavaPlugin {
                         continue;
                     }
                     int surfaceY = this.world.getHighestBlockYAt(x, z);
-                    int minY = Math.max(this.world.getMinHeight(), surfaceY - 3);
+                    int minY = Math.max(this.world.getMinHeight(), surfaceY - 8);
                     int maxY = Math.min(this.world.getMaxHeight() - 1, surfaceY + 1);
                     for (int y = maxY; y >= minY; y--) {
                         BlockKey key = new BlockKey(x, y, z);

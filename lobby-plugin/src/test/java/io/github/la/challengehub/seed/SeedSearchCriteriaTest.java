@@ -21,8 +21,8 @@ final class SeedSearchCriteriaTest {
             256,
             512,
             true,
-            5,
-            90,
+            10,
+            20,
             Path.of("seedfinder"),
             Path.of("validator.jar")
         );

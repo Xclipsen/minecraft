@@ -19,5 +19,5 @@ seedfinder:
     nether: 512
   lava-validation:
     enabled: true
-    max-candidates: 3
-    timeout-seconds: 60
+    max-candidates: 10
+    timeout-seconds: 20
