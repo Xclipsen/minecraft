@@ -10,6 +10,7 @@
 
 - `challenge-plugin`: Paper-Plugin mit Timer, Challenge-Manager, GUI und ersten Beispiel-Challenges.
 - `lobby-plugin`: Paper-Lobby-Plugin mit `/challengehub`/`/chub`, lokaler Serververwaltung, GUI und Proxy-Bridge.
+- `pvp-plugin`: Paper-Plugin fuer symmetrische Kit-Duelle, per-Kit-Queues, direkte Duelle, generierte Arenen, Citizens-Trainingsbots und YAML-Stats.
 - `velocity-plugin`: Velocity-Plugin, das Lobby-Nachrichten annimmt, Backend-Server zur Laufzeit registriert und Spieler transferiert.
 
 ## Lobby UX
@@ -23,6 +24,23 @@
 - Die Chat-Namenseingabe im Creator wird abgefangen und nicht an andere Spieler gesendet.
 - Die Lobby-Welt nutzt den `LaChallengeHub`-Void-Generator. Beim Start wird eine kleine Glasplattform bei `0,64,0` angelegt; Spieler werden bei jedem Join dorthin teleportiert.
 - In der lokalen Lobby ist FAWE/FastAsyncWorldEdit installiert, damit die Void-Lobby direkt bebaut werden kann.
+- `PvP Practice` ist eine geschuetzte, feste Instanz im Hub und kann dort gestartet, gestoppt und betreten, aber nicht geloescht werden.
+- PvP-Instanzen bekommen keine automatischen Operatoren; `ops.json` bleibt leer und normale Nutzung laeuft ueber `lapvp.user`.
+
+## PvP
+
+- Alle Duelle sind Mirror-Matches: Beide Teilnehmer erhalten dasselbe ausgewaehlte Kit.
+- Die sieben festen Kit-IDs sind `axe_shield`, `sword_pot`, `uhc`, `mace`, `bow_crossbow`, `crystal` und `smp_op`.
+- `sword_pot` ist Netherite Pot. `bow_crossbow` ist bewusst eine servereigene Ranged-Practice-Kategorie.
+- `KitManager` ist die technische Quelle fuer Loadouts, Slots, Enchantments und Arena-Typen. `KIT-STRATEGIES.md` beschreibt strategische Identitaet, Exploit-Policy und Trainingsziele.
+- Attribut-/Breach-Swaps und Pearl-Flash bleiben nur als fortgeschrittenes, versionsabhaengiges Vanilla/Paper-Verhalten erlaubt. Behobene Vanilla-Bugs werden nicht kuenstlich nachgebaut.
+- Arena-Typen sind `GENERAL`, `UHC`, `RANGED`, `MACE` und `CRYSTAL`. UHC, Ranged, Mace und Crystal haben eigene Geometrie.
+- Weltveraenderungen sind pro Kit allowlist-basiert. Nur aktive Matches duerfen Aktionen ausfuehren; Abbau ist nur fuer getrackte, match-eigene und fuer das Kit freigegebene Bloecke erlaubt.
+- UHC deaktiviert natuerliche Regeneration. Crystal-Schaden und Crystal-/Anchor-Nutzung sind auf aktive Crystal-Matches in Crystal-Arenen begrenzt.
+- Matchende und Arena-Cleanup entfernen Inventar-/Cursor-Inhalte, gedroppte Items, Projektile, End Crystals sowie getrackte Bloecke und Entities. Countdown-Abbrueche erzeugen keine kompetitiven Stats.
+- Mensch-gegen-Mensch-Ergebnisse werden global und additiv pro Kit unter `competitive.kits` in `stats.yml` gespeichert. Bot-Ergebnisse bleiben getrennte Training-Stats.
+- Trainingsbots verbrauchen die echten Kit-Ressourcen und bilden Potion-, Shield-, Totem-, Projectile-, Crystal-, Anchor- und Wind-Charge-Aktionen annaehernd ab. Sie sind Trainingsgegner, keine Autoritaet fuer exakte Vanilla-Mechanik.
+- Citizens ist fuer Trainingsbots erforderlich und muss als `pvp-jars/citizens.jar` separat bereitgestellt werden; `installLocalNetworkPlugins` laedt Citizens nicht herunter.
 
 ## Toolchain
 
@@ -74,6 +92,9 @@ scripts/deploy-production.sh
 - GUI-Inventare ueber eigene `InventoryHolder` erkennen, nicht ueber Titelstrings.
 - Dateisystemoperationen fuer Instanzen muessen unter `.local-challenge-network/instances` bleiben.
 - Keine Shell-Kommandos aus Spielerinput bauen. Lokale Starts nur ueber allowlistete Pfade und `ProcessBuilder`.
+- Neue PvP-Kits oder Loadout-Aenderungen gehoeren in `pvp-plugin/.../kit/KitManager.java`; zugehoerige Weltregeln gehoeren in `KitRules`, nicht in Bot- oder GUI-Code.
+- Neue PvP-Matchregeln muessen ueber den zentralen Match-/Protection-Layer laufen und fuer Countdown, Matchstatus, Arena-Grenzen und Kitregeln getestet werden.
+- Botentscheidungen duerfen keine Ressourcen erzeugen oder kuenstlichen Bonus-Schaden/Knockback vergeben. Versionsabhaengige Combat-Mechaniken muessen auf dem exakten Paper-Runtime-Stand getestet werden.
 
 ## Checks
 

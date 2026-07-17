@@ -1,6 +1,7 @@
 package io.github.la.pvp.match;
 
 import io.github.la.pvp.arena.Arena;
+import io.github.la.pvp.bot.BotDifficulty;
 import io.github.la.pvp.kit.PvpKit;
 import java.util.HashSet;
 import java.util.Set;
@@ -18,13 +19,22 @@ public final class Match {
     private BukkitTask timeoutTask;
     private BukkitTask postMatchTask;
     private final Set<UUID> rematchRequests = new HashSet<>();
+    private UUID loser;
+    private final UUID botSessionId;
+    private final BotDifficulty botDifficulty;
 
     public Match(UUID id, UUID playerA, UUID playerB, PvpKit kit, Arena arena) {
+        this(id, playerA, playerB, kit, arena, null, null);
+    }
+
+    public Match(UUID id, UUID playerA, UUID playerB, PvpKit kit, Arena arena, UUID botSessionId, BotDifficulty botDifficulty) {
         this.id = id;
         this.playerA = playerA;
         this.playerB = playerB;
         this.kit = kit;
         this.arena = arena;
+        this.botSessionId = botSessionId;
+        this.botDifficulty = botDifficulty;
     }
 
     public UUID id() {
@@ -45,6 +55,18 @@ public final class Match {
 
     public Arena arena() {
         return this.arena;
+    }
+
+    public boolean isBotMatch() {
+        return this.botSessionId != null;
+    }
+
+    public UUID botSessionId() {
+        return this.botSessionId;
+    }
+
+    public BotDifficulty botDifficulty() {
+        return this.botDifficulty;
     }
 
     public MatchState state() {
@@ -77,6 +99,14 @@ public final class Match {
 
     public void postMatchTask(BukkitTask postMatchTask) {
         this.postMatchTask = postMatchTask;
+    }
+
+    public UUID loser() {
+        return this.loser;
+    }
+
+    public void loser(UUID loser) {
+        this.loser = loser;
     }
 
     public boolean requestRematch(UUID uuid) {

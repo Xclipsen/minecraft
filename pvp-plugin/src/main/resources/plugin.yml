@@ -3,8 +3,9 @@ version: ${version}
 main: io.github.la.pvp.LaPvpPlugin
 api-version: '26.1.2'
 load: STARTUP
-description: PvP practice hub with kits, queues, duels, generated arenas, and YAML stats.
+description: PvP practice hub with kits, queues, duels, Citizens training bots, arenas, and YAML stats.
 author: la
+softdepend: [Citizens]
 commands:
   pvp:
     description: Opens PvP menus and controls queues, matches, kits, and stats.

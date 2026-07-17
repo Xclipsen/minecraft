@@ -121,7 +121,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
         copySelectedPlugins(effectivePluginIds, instance.resolve("plugins"));
         writeChallengePluginConfig(instance, createOptions);
         writeOwnerAccess(instance, ownerUuid, ownerName);
-        writeStartScript(instance, false);
+        writeStartScript(instance, HeapProfile.STANDARD);
 
         Properties properties = new Properties();
         properties.setProperty("id", instanceId);
@@ -157,16 +157,17 @@ public final class FileChallengeServerController implements ChallengeServerContr
     @Override
     public InstanceDescriptor startInstance(String instanceId) throws IOException, ControllerException {
         Path instance = instancePath(instanceId);
-        Properties properties = loadRequiredProperties(instance);
-        Optional<Long> existingPid = pid(properties);
-        if (existingPid.isPresent() && isAlive(existingPid.get())) {
-            return descriptor(instance).orElseThrow();
-        }
-
-        return launchInstance(instance, properties, InstanceStatus.STARTING);
+        loadRequiredProperties(instance);
+        return launchInstance(instance, InstanceStatus.STARTING);
     }
 
-    private InstanceDescriptor launchInstance(Path instance, Properties properties, InstanceStatus launchStatus) throws IOException, ControllerException {
+    private synchronized InstanceDescriptor launchInstance(Path instance, InstanceStatus launchStatus) throws IOException, ControllerException {
+        Optional<InstanceDescriptor> existing = descriptor(instance);
+        if (existing.isPresent() && existing.get().pid() > 0L && isAlive(existing.get().pid())) {
+            return existing.get();
+        }
+
+        Properties properties = loadRequiredProperties(instance);
         refreshInstancePlugins(instance, properties);
 
         Path serverJar = instance.resolve("server.jar");
@@ -177,6 +178,10 @@ public final class FileChallengeServerController implements ChallengeServerContr
         if (!Files.isRegularFile(eula) || !Files.readString(eula).toLowerCase(Locale.ROOT).contains("eula=true")) {
             throw new ControllerException("EULA is not accepted for this instance: " + instance.resolve("eula.txt"));
         }
+
+        HeapProfile heapProfile = heapProfile(properties);
+        ensureHeapCapacity(instance, heapProfile);
+        writeStartScript(instance, heapProfile);
 
         Path latestLog = instance.resolve("logs/latest.log");
         Files.createDirectories(latestLog.getParent());
@@ -217,7 +222,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
         writeHardcoreServerProperties(instance);
         writeHardcoreChallengePluginConfig(instance, true);
         writeHardcoreAccess(instance, ownerUuid, ownerName);
-        writeStartScript(instance, true);
+        writeStartScript(instance, HeapProfile.HARDCORE);
 
         Properties properties = new Properties();
         properties.setProperty("id", ChallengeServerController.HARDCORE_INSTANCE_ID);
@@ -243,6 +248,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
     public InstanceDescriptor ensurePvpInstance(UUID ownerUuid, String ownerName) throws IOException, ControllerException {
         Optional<InstanceDescriptor> existing = instance(ChallengeServerController.PVP_INSTANCE_ID);
         if (existing.isPresent()) {
+            writePvpAccess(instancePath(ChallengeServerController.PVP_INSTANCE_ID), ownerUuid, ownerName);
             return existing.get();
         }
         if (listInstances().size() >= this.layout.maxInstances()) {
@@ -259,11 +265,11 @@ public final class FileChallengeServerController implements ChallengeServerContr
         int port = allocatePort();
         copyTemplate(template, instance, ChallengeServerController.PVP_INSTANCE_ID, port, InstanceCreateOptions.defaults());
         removeChallengePluginFromSpecialInstance(instance);
-        copyPvpPlugin(instance.resolve("plugins"));
+        copyPvpRuntimePlugins(this.layout.root().resolve("pvp-jars"), instance.resolve("plugins"));
         writePvpServerProperties(instance);
         writePvpBukkitConfig(instance);
-        writeOwnerAccess(instance, ownerUuid, ownerName);
-        writeStartScript(instance, false);
+        writePvpAccess(instance, ownerUuid, ownerName);
+        writeStartScript(instance, HeapProfile.STANDARD);
 
         Properties properties = new Properties();
         properties.setProperty("id", ChallengeServerController.PVP_INSTANCE_ID);
@@ -296,7 +302,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
         }
         if ("pvp".equalsIgnoreCase(properties.getProperty("type", ""))) {
             removeChallengePluginFromSpecialInstance(instance);
-            copyPvpPlugin(instance.resolve("plugins"));
+            copyPvpRuntimePlugins(this.layout.root().resolve("pvp-jars"), instance.resolve("plugins"));
             writePvpServerProperties(instance);
             writePvpBukkitConfig(instance);
             return;
@@ -341,7 +347,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
         }
 
         properties.remove("pid");
-        return launchInstance(instance, properties, InstanceStatus.RESTARTING);
+        return launchInstance(instance, InstanceStatus.RESTARTING);
     }
 
     private void scheduleRestartAfterStop(Path instance, long pid) {
@@ -351,9 +357,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
                     this.plugin.getLogger().warning("Instance is still running and could not be restarted yet: " + instance.getFileName());
                     return;
                 }
-                Properties properties = loadRequiredProperties(instance);
-                properties.remove("pid");
-                launchInstance(instance, properties, InstanceStatus.RESTARTING);
+                launchInstance(instance, InstanceStatus.RESTARTING);
             } catch (ControllerException | IOException exception) {
                 this.plugin.getLogger().warning("Could not restart instance " + instance.getFileName() + ": " + exception.getMessage());
             }
@@ -520,10 +524,27 @@ public final class FileChallengeServerController implements ChallengeServerContr
         }
     }
 
-    private void copyPvpPlugin(Path targetPlugins) throws IOException, ControllerException {
-        Path jar = pvpPluginJar();
+    static void copyPvpRuntimePlugins(Path pluginDirectory, Path targetPlugins) throws IOException, ControllerException {
+        Path pluginDir = pluginDirectory.normalize();
+        List<Path> jars = List.of(
+            requiredPvpRuntimeJar(pluginDir, ChallengeServerController.PVP_PLUGIN_ID + ".jar", "PvP plugin"),
+            requiredPvpRuntimeJar(pluginDir, ChallengeServerController.CITIZENS_RUNTIME_JAR, "Citizens runtime jar")
+        );
         Files.createDirectories(targetPlugins);
-        Files.copy(jar, targetPlugins.resolve(jar.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        for (Path jar : jars) {
+            Files.copy(jar, targetPlugins.resolve(jar.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static Path requiredPvpRuntimeJar(Path pluginDir, String fileName, String label) throws ControllerException {
+        Path jar = pluginDir.resolve(fileName).normalize();
+        if (!jar.startsWith(pluginDir) || !Files.isRegularFile(jar)) {
+            String guidance = ChallengeServerController.CITIZENS_RUNTIME_JAR.equals(fileName)
+                ? " Supply it separately as pvp-jars/citizens.jar; it is not downloaded by installLocalNetworkPlugins."
+                : " Run ./gradlew installLocalNetworkPlugins.";
+            throw new ControllerException(label + " is missing: " + jar + "." + guidance);
+        }
+        return jar;
     }
 
     static String serverPropertiesWithOptions(String serverPropertiesText, InstanceCreateOptions options) throws IOException {
@@ -649,15 +670,6 @@ public final class FileChallengeServerController implements ChallengeServerContr
         return jar;
     }
 
-    private Path pvpPluginJar() throws ControllerException {
-        Path pluginDir = this.layout.root().resolve("pvp-jars").normalize();
-        Path jar = pluginDir.resolve(ChallengeServerController.PVP_PLUGIN_ID + ".jar").normalize();
-        if (!jar.startsWith(pluginDir) || !Files.isRegularFile(jar)) {
-            throw new ControllerException("PvP plugin is missing in the local catalog: " + ChallengeServerController.PVP_PLUGIN_ID + ".jar. Run ./gradlew installLocalNetworkPlugins.");
-        }
-        return jar;
-    }
-
     private void writeOwnerAccess(Path instance, UUID ownerUuid, String ownerName) throws IOException {
         String safeName = ownerName == null || ownerName.isBlank() ? "Owner" : ownerName.replaceAll("[^A-Za-z0-9_]", "");
         Files.writeString(instance.resolve("ops.json"), """
@@ -691,6 +703,10 @@ public final class FileChallengeServerController implements ChallengeServerContr
               }
             ]
             """.formatted(ownerUuid, safeName));
+    }
+
+    private void writePvpAccess(Path instance, UUID ownerUuid, String ownerName) throws IOException {
+        writeHardcoreAccess(instance, ownerUuid, ownerName);
     }
 
     private void writeHardcoreAccess(Path instance, Properties properties) throws IOException, ControllerException {
@@ -744,20 +760,52 @@ public final class FileChallengeServerController implements ChallengeServerContr
         Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
     }
 
-    private void writeStartScript(Path instance, boolean highMemory) throws IOException {
+    private void ensureHeapCapacity(Path target, HeapProfile requestedProfile) throws IOException, ControllerException {
+        long runningHeapMiB = 0L;
+        for (InstanceDescriptor instance : listInstances()) {
+            if (instance.path().equals(target) || !instance.status().hasRunningProcess()) {
+                continue;
+            }
+            runningHeapMiB += heapProfile(loadProperties(instance.path())).maxHeapMiB();
+        }
+        ensureHeapCapacity(
+            target.getFileName().toString(),
+            runningHeapMiB,
+            requestedProfile.maxHeapMiB(),
+            this.layout.maxRunningInstanceHeapMiB()
+        );
+    }
+
+    static void ensureHeapCapacity(String instanceId, long runningHeapMiB, int requestedHeapMiB, int limitMiB) throws ControllerException {
+        if (runningHeapMiB + requestedHeapMiB <= limitMiB) {
+            return;
+        }
+        throw new ControllerException(
+            "Cannot start " + instanceId + ": running instance heap " + runningHeapMiB + " MiB + requested " + requestedHeapMiB
+                + " MiB exceeds the " + limitMiB + " MiB limit. Stop another instance first."
+        );
+    }
+
+    private void writeStartScript(Path instance, HeapProfile heapProfile) throws IOException {
         Path start = instance.resolve("start.sh");
         String javaBinary = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-        String initialHeap = highMemory ? "2G" : "512M";
-        String maxHeap = highMemory ? "8G" : "2G";
-        Files.writeString(start, """
+        Files.writeString(start, startScript(javaBinary, heapProfile));
+        if (!start.toFile().setExecutable(true, false)) {
+            this.plugin.getLogger().warning("Could not mark start script executable: " + start);
+        }
+    }
+
+    static String startScript(String javaBinary, HeapProfile heapProfile) {
+        return """
             #!/usr/bin/env bash
             set -euo pipefail
             cd "$(dirname "$0")"
             exec "%s" -Xms%s -Xmx%s -jar server.jar --nogui
-            """.formatted(javaBinary, initialHeap, maxHeap));
-        if (!start.toFile().setExecutable(true, false)) {
-            this.plugin.getLogger().warning("Could not mark start script executable: " + start);
-        }
+            """.formatted(javaBinary, heapProfile.initialHeap(), heapProfile.maxHeap());
+    }
+
+    static HeapProfile heapProfile(Properties properties) {
+        return "hardcore".equalsIgnoreCase(properties.getProperty("type", "")) ? HeapProfile.HARDCORE : HeapProfile.STANDARD;
     }
 
     private Optional<InstanceDescriptor> descriptor(Path instance) throws IOException {
@@ -767,7 +815,7 @@ public final class FileChallengeServerController implements ChallengeServerContr
         }
         Properties properties = loadProperties(instance);
         InstanceStatus storedStatus = parseStatus(properties.getProperty("status"));
-        RuntimeState runtime = runtimeState(instance, properties, storedStatus);
+        RuntimeState runtime = runtimeState(instance, properties);
         InstanceStatus status = status(storedStatus, runtime, timestamp(properties.getProperty(STATUS_CHANGED_AT_PROPERTY)));
         boolean changed = false;
         if (!properties.containsKey(STATUS_CHANGED_AT_PROPERTY)) {
@@ -809,14 +857,11 @@ public final class FileChallengeServerController implements ChallengeServerContr
         ));
     }
 
-    private RuntimeState runtimeState(Path instance, Properties properties, InstanceStatus storedStatus) {
+    private RuntimeState runtimeState(Path instance, Properties properties) {
         Optional<Long> pid = pid(properties);
         if (pid.isPresent() && isAlive(pid.get())) {
             boolean ready = hasDoneMarker(instance.resolve("logs/latest.log"), timestamp(properties.getProperty(STARTED_AT_PROPERTY)));
             return new RuntimeState(pid.get(), true, ready);
-        }
-        if (storedStatus == InstanceStatus.STOPPED) {
-            return new RuntimeState(pid.orElse(0L), false, false);
         }
         Optional<Long> discoveredPid = discoverPidByWorkingDirectory(instance);
         if (discoveredPid.isEmpty()) {
@@ -1127,5 +1172,32 @@ public final class FileChallengeServerController implements ChallengeServerContr
     }
 
     private record RuntimeState(long pid, boolean alive, boolean ready) {
+    }
+
+    enum HeapProfile {
+        STANDARD("512M", "2G", 2_048),
+        HARDCORE("2G", "8G", 8_192);
+
+        private final String initialHeap;
+        private final String maxHeap;
+        private final int maxHeapMiB;
+
+        HeapProfile(String initialHeap, String maxHeap, int maxHeapMiB) {
+            this.initialHeap = initialHeap;
+            this.maxHeap = maxHeap;
+            this.maxHeapMiB = maxHeapMiB;
+        }
+
+        String initialHeap() {
+            return this.initialHeap;
+        }
+
+        String maxHeap() {
+            return this.maxHeap;
+        }
+
+        int maxHeapMiB() {
+            return this.maxHeapMiB;
+        }
     }
 }

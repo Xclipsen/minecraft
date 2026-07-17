@@ -1,5 +1,6 @@
 package io.github.la.pvp.stats;
 
+import io.github.la.pvp.bot.BotDifficulty;
 import java.io.File;
 import java.io.IOException;
 import java.util.LinkedHashMap;
@@ -43,12 +44,20 @@ public final class StatsService {
             .findFirst();
     }
 
-    public void recordResult(Player winner, Player loser, boolean killAndDeath) {
+    public void recordResult(String kitId, Player winner, Player loser, boolean killAndDeath) {
         if (!this.enabled) {
             return;
         }
-        stats(winner).recordWin(killAndDeath);
-        stats(loser).recordLoss(killAndDeath);
+        stats(winner).recordWin(kitId, killAndDeath);
+        stats(loser).recordLoss(kitId, killAndDeath);
+        save();
+    }
+
+    public void recordTrainingResult(Player human, String kitId, BotDifficulty difficulty, boolean won) {
+        if (!this.enabled) {
+            return;
+        }
+        stats(human).recordTraining(kitId, difficulty, won);
         save();
     }
 
@@ -72,6 +81,31 @@ public final class StatsService {
                 playerStats.deaths(players.getInt(key + ".deaths", 0));
                 playerStats.streak(players.getInt(key + ".streak", 0));
                 playerStats.bestStreak(players.getInt(key + ".best-streak", 0));
+                playerStats.trainingWins(players.getInt(key + ".training.wins", 0));
+                playerStats.trainingLosses(players.getInt(key + ".training.losses", 0));
+                ConfigurationSection competitiveRecords = players.getConfigurationSection(key + ".competitive.kits");
+                if (competitiveRecords != null) {
+                    for (String kitId : competitiveRecords.getKeys(false)) {
+                        playerStats.competitiveRecord(
+                            kitId,
+                            competitiveRecords.getInt(kitId + ".wins", 0),
+                            competitiveRecords.getInt(kitId + ".losses", 0)
+                        );
+                    }
+                }
+                ConfigurationSection records = players.getConfigurationSection(key + ".training.records");
+                if (records != null) {
+                    for (String kitId : records.getKeys(false)) {
+                        ConfigurationSection difficulties = records.getConfigurationSection(kitId);
+                        if (difficulties == null) {
+                            continue;
+                        }
+                        for (String difficulty : difficulties.getKeys(false)) {
+                            String recordPath = kitId + "." + difficulty;
+                            playerStats.trainingRecord(recordPath, difficulties.getInt(difficulty + ".wins", 0), difficulties.getInt(difficulty + ".losses", 0));
+                        }
+                    }
+                }
                 this.stats.put(uuid, playerStats);
             } catch (IllegalArgumentException ignored) {
                 this.plugin.getLogger().warning("Skipping invalid PvP stats UUID: " + key);
@@ -94,6 +128,16 @@ public final class StatsService {
             config.set(path + ".deaths", playerStats.deaths());
             config.set(path + ".streak", playerStats.streak());
             config.set(path + ".best-streak", playerStats.bestStreak());
+            config.set(path + ".training.wins", playerStats.trainingWins());
+            config.set(path + ".training.losses", playerStats.trainingLosses());
+            for (var record : playerStats.competitiveRecords().entrySet()) {
+                config.set(path + ".competitive.kits." + record.getKey() + ".wins", record.getValue().wins());
+                config.set(path + ".competitive.kits." + record.getKey() + ".losses", record.getValue().losses());
+            }
+            for (var record : playerStats.trainingRecords().entrySet()) {
+                config.set(path + ".training.records." + record.getKey() + ".wins", record.getValue().wins());
+                config.set(path + ".training.records." + record.getKey() + ".losses", record.getValue().losses());
+            }
         }
         try {
             if (!this.plugin.getDataFolder().isDirectory() && !this.plugin.getDataFolder().mkdirs()) {

@@ -17,6 +17,7 @@ public final class PvpKit {
     private final Map<Integer, ItemStack> items;
     private final ItemStack[] armor;
     private final ItemStack offhand;
+    private final KitRules rules;
     private final List<PotionEffect> effects;
     private final List<String> description;
 
@@ -28,16 +29,21 @@ public final class PvpKit {
         Map<Integer, ItemStack> items,
         ItemStack[] armor,
         ItemStack offhand,
+        KitRules rules,
         List<PotionEffect> effects,
         List<String> description
     ) {
-        this.id = id;
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("Kit id must not be blank");
+        }
+        this.id = id.toLowerCase(java.util.Locale.ROOT);
         this.displayName = displayName;
         this.arenaType = arenaType;
         this.icon = icon;
-        this.items = new LinkedHashMap<>(items);
+        this.items = cloneItems(items);
         this.armor = cloneArray(armor);
         this.offhand = cloneOrNull(offhand);
+        this.rules = rules;
         this.effects = List.copyOf(effects);
         this.description = List.copyOf(description);
     }
@@ -56,6 +62,10 @@ public final class PvpKit {
 
     public Material icon() {
         return this.icon;
+    }
+
+    public KitRules rules() {
+        return this.rules;
     }
 
     public List<String> description() {
@@ -97,6 +107,22 @@ public final class PvpKit {
         ItemStack[] clone = new ItemStack[source.length];
         for (int index = 0; index < source.length; index++) {
             clone[index] = cloneOrNull(source[index]);
+        }
+        return clone;
+    }
+
+    private static Map<Integer, ItemStack> cloneItems(Map<Integer, ItemStack> source) {
+        Map<Integer, ItemStack> clone = new LinkedHashMap<>();
+        for (var entry : source.entrySet()) {
+            int slot = entry.getKey();
+            ItemStack item = entry.getValue();
+            if (slot < 0 || slot > 35) {
+                throw new IllegalArgumentException("Kit inventory slot must be between 0 and 35: " + slot);
+            }
+            if (item != null && item.getAmount() > item.getMaxStackSize()) {
+                throw new IllegalArgumentException("Illegal stack size for " + item.getType() + ": " + item.getAmount());
+            }
+            clone.put(slot, cloneOrNull(item));
         }
         return clone;
     }

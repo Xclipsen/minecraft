@@ -2,6 +2,7 @@ package io.github.la.pvp;
 
 import io.github.la.pvp.arena.ArenaManager;
 import io.github.la.pvp.arena.GeneratedArenaBuilder;
+import io.github.la.pvp.bot.BotManager;
 import io.github.la.pvp.command.DuelCommand;
 import io.github.la.pvp.command.PvpCommand;
 import io.github.la.pvp.duel.DuelInviteService;
@@ -36,6 +37,7 @@ public final class LaPvpPlugin extends JavaPlugin {
     private MatchManager matchManager;
     private QueueService queueService;
     private DuelInviteService duelInviteService;
+    private BotManager botManager;
     private Location spawn;
 
     @Override
@@ -62,7 +64,15 @@ public final class LaPvpPlugin extends JavaPlugin {
         this.arenaManager = new ArenaManager(this, world, arenaBuilder);
         this.arenaManager.loadFromConfig();
 
+        org.bukkit.plugin.Plugin citizens = getServer().getPluginManager().getPlugin("Citizens");
+        if (citizens == null || !citizens.isEnabled()) {
+            getLogger().severe("Citizens is required for LaPvP training bots but is not installed or enabled.");
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
         this.matchManager = new MatchManager(this, this.arenaManager, this.statsService, this.spawn);
+        this.botManager = new BotManager(this, this.matchManager);
+        this.matchManager.botManager(this.botManager);
         this.queueService = new QueueService(this, this.kitManager, this.matchManager);
         this.duelInviteService = new DuelInviteService(this, this.kitManager, this.matchManager, this.queueService);
 
@@ -79,6 +89,9 @@ public final class LaPvpPlugin extends JavaPlugin {
     public void onDisable() {
         if (this.matchManager != null) {
             this.matchManager.cancelAll();
+        }
+        if (this.botManager != null) {
+            this.botManager.shutdown();
         }
         if (this.queueService != null) {
             this.queueService.clear();
@@ -105,7 +118,8 @@ public final class LaPvpPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new AdvancementListener(this), this);
         getServer().getPluginManager().registerEvents(new PlayerLifecycleListener(this, this.matchManager, this.queueService, this.duelInviteService, this.statsService, this.spawn), this);
         getServer().getPluginManager().registerEvents(new ProtectionListener(this.matchManager), this);
-        getServer().getPluginManager().registerEvents(new PvpMenuListener(this.queueService, this.kitManager, this.statsService, this.matchManager), this);
+        getServer().getPluginManager().registerEvents(this.botManager, this);
+        getServer().getPluginManager().registerEvents(new PvpMenuListener(this.queueService, this.kitManager, this.statsService, this.matchManager, this.botManager), this);
     }
 
     private void registerCommands() {

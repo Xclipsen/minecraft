@@ -59,6 +59,7 @@ public final class PvpMenu implements InventoryHolder {
             "Record: " + stats.wins() + "W / " + stats.losses() + "L",
             "Kills: " + stats.kills() + " / Deaths: " + stats.deaths(),
             "Streak: " + stats.streak() + " current / " + stats.bestStreak() + " best",
+            "Training: " + stats.trainingWins() + "W / " + stats.trainingLosses() + "L",
             "",
             "Action: Pick a kit and start practicing"
         )));
@@ -78,6 +79,7 @@ public final class PvpMenu implements InventoryHolder {
             "Combat: " + stats.kills() + " kills / " + stats.deaths() + " deaths",
             "Streak: " + stats.streak() + " current",
             "Best: " + stats.bestStreak() + " wins in a row",
+            "Training: " + stats.trainingWins() + " wins / " + stats.trainingLosses() + " losses",
             "",
             "Action: Print stats in chat"
         )));
@@ -134,7 +136,7 @@ public final class PvpMenu implements InventoryHolder {
 
     private static NamedTextColor loreColor(String line) {
         if (line.startsWith("Action:") || line.startsWith("Left-click:") || line.startsWith("Right-click:")
-            || line.startsWith("Shift-left-click:") || line.startsWith("Tip:")) {
+            || line.startsWith("Shift-click:") || line.startsWith("Shift-left-click:") || line.startsWith("Tip:")) {
             return NamedTextColor.YELLOW;
         }
         if (line.startsWith("Status:") || line.startsWith("Record:") || line.startsWith("Streak:")
@@ -142,7 +144,8 @@ public final class PvpMenu implements InventoryHolder {
             || line.startsWith("Arena:") || line.startsWith("Mode:") || line.startsWith("Loadout:")
             || line.startsWith("Utility:") || line.startsWith("Rules:") || line.startsWith("Focus:")
             || line.startsWith("Combat:") || line.startsWith("Start:") || line.startsWith("Matchmaking:")
-            || line.startsWith("Preview:")) {
+            || line.startsWith("Preview:") || line.startsWith("Training:") || line.startsWith("Reaction:")
+            || line.startsWith("Aim error:") || line.startsWith("Resources:")) {
             return NamedTextColor.WHITE;
         }
         if (line.startsWith("Crystal:") || line.startsWith("Warning:")) {

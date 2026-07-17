@@ -4,6 +4,8 @@ network:
   host: "127.0.0.1"
   instance-start-port: 25600
   max-instances: 8
+  # Sum of -Xmx reservations for concurrently running challenge/PvP instances.
+  max-running-instance-heap-mib: 10240
 
 seedfinder:
   enabled: true

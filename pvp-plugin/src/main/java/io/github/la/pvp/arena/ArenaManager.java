@@ -9,7 +9,9 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EnderCrystal;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.Projectile;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class ArenaManager {
@@ -96,8 +98,13 @@ public final class ArenaManager {
     }
 
     private void reset(Arena arena) {
+        for (Entity entity : new ArrayList<>(arena.trackedEntities())) {
+            if (entity.isValid()) {
+                entity.remove();
+            }
+        }
         for (Entity entity : this.world.getEntities()) {
-            if ((entity instanceof Item || arena.trackedEntities().contains(entity)) && arena.contains(entity.getLocation())) {
+            if ((entity instanceof Item || entity instanceof Projectile || entity instanceof EnderCrystal) && arena.contains(entity.getLocation())) {
                 entity.remove();
             }
         }

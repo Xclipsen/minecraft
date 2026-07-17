@@ -10,6 +10,7 @@ public interface ChallengeServerController {
     String HARDCORE_INSTANCE_ID = "hardcore";
     String PVP_INSTANCE_ID = "pvp";
     String PVP_PLUGIN_ID = "la-pvp";
+    String CITIZENS_RUNTIME_JAR = "citizens.jar";
 
     List<TemplateDescriptor> listTemplates() throws IOException;
 

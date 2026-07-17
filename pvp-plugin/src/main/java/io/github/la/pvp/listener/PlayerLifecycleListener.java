@@ -46,8 +46,13 @@ public final class PlayerLifecycleListener implements Listener {
 
     @EventHandler
     public void onRespawn(PlayerRespawnEvent event) {
-        event.setRespawnLocation(this.spawn);
         Player player = event.getPlayer();
+        if (this.matchManager.isPostMatch(player.getUniqueId())) {
+            this.matchManager.postMatchRespawnLocation(player).ifPresent(event::setRespawnLocation);
+            this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> this.matchManager.restorePostMatchState(player), 1L);
+            return;
+        }
+        event.setRespawnLocation(this.spawn);
         this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> this.matchManager.moveToSpawn(player), 1L);
     }
 

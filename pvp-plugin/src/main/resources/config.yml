@@ -23,6 +23,58 @@ stats:
   enabled: true
   file: "stats.yml"
 
+bots:
+  enabled: true
+  max-simultaneous: 4
+  controller-interval-ticks: 1
+  decision-interval-ticks: 4
+  failed-decision-retry-ticks: 2
+  navigation-update-ticks: 8
+  name-prefix: "Training"
+  consumables:
+    gapple-use-ticks: 32
+  rotation:
+    max-yaw-degrees-per-tick: 18.0
+    max-pitch-degrees-per-tick: 12.0
+    aim-error-hold-ticks: 16
+    placement-tolerance-degrees: 3.0
+    shot-tolerance-degrees: 12.0
+  movement:
+    target-change-distance: 0.8
+    arrival-distance: 0.9
+    waypoint-min-ticks: 16
+    waypoint-max-ticks: 28
+    stationary-ticks: 40
+    lost-sight-grace-ticks: 10
+    arena-edge-margin: 3.0
+    orbit-step: 3.2
+    kite-step: 5.0
+    bow-kite-distance: 10.5
+    strafe-switch-min-ticks: 24
+    strafe-switch-max-ticks: 50
+    sprint-reset-ticks: 2
+    heal-retreat-ticks: 34
+  placement:
+    windup-min-ticks: 3
+    windup-max-ticks: 6
+    detonation-windup-ticks: 2
+    maximum-look-ticks: 20
+    reach: 5.0
+    crystal-safe-distance: 4.5
+  difficulty:
+    easy:
+      reaction-ticks: 14
+      aim-error-degrees: 9.0
+      speed: 0.82
+    normal:
+      reaction-ticks: 9
+      aim-error-degrees: 4.5
+      speed: 1.0
+    hard:
+      reaction-ticks: 6
+      aim-error-degrees: 1.8
+      speed: 1.16
+
 arenas:
   - id: "general-1"
     type: "GENERAL"
@@ -42,3 +94,15 @@ arenas:
     radius: 26
     spawn-a: { x: 286.5, y: 72, z: 0.5, yaw: -90, pitch: 0 }
     spawn-b: { x: 314.5, y: 72, z: 0.5, yaw: 90, pitch: 0 }
+  - id: "uhc-1"
+    type: "UHC"
+    center: { x: 400, y: 70, z: 0 }
+    radius: 28
+    spawn-a: { x: 384.5, y: 72, z: 0.5, yaw: -90, pitch: 0 }
+    spawn-b: { x: 416.5, y: 72, z: 0.5, yaw: 90, pitch: 0 }
+  - id: "ranged-1"
+    type: "RANGED"
+    center: { x: 500, y: 70, z: 0 }
+    radius: 30
+    spawn-a: { x: 482.5, y: 72, z: 0.5, yaw: -90, pitch: 0 }
+    spawn-b: { x: 518.5, y: 72, z: 0.5, yaw: 90, pitch: 0 }

@@ -120,7 +120,12 @@ public final class PvpCommand implements CommandExecutor, TabCompleter {
             + ", Kills " + stats.kills()
             + ", Deaths " + stats.deaths()
             + ", Streak " + stats.streak()
-            + ", Best " + stats.bestStreak());
+            + ", Best " + stats.bestStreak()
+            + ", Training " + stats.trainingWins() + "W/" + stats.trainingLosses() + "L");
+        for (PvpKit kit : this.kitManager.kits()) {
+            PlayerStats.CompetitiveRecord record = stats.competitiveRecord(kit.id());
+            sender.sendMessage(kit.displayName() + ": " + record.wins() + "W/" + record.losses() + "L");
+        }
     }
 
     @Override

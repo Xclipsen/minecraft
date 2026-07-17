@@ -104,6 +104,21 @@ public final class Arena {
         return !contains(location);
     }
 
+    public boolean containsAction(Location location) {
+        if (location == null || location.getWorld() == null || !location.getWorld().equals(this.center.getWorld())) {
+            return false;
+        }
+        double dx = location.getX() - this.center.getX();
+        double dz = location.getZ() - this.center.getZ();
+        return Math.sqrt(dx * dx + dz * dz) <= this.radius + 1.5D
+            && location.getY() >= this.center.getY() - 2.0D
+            && location.getY() <= this.center.getY() + 36.0D;
+    }
+
+    public boolean isTouchedBlock(Location location) {
+        return this.touchedBlocks.contains(blockLocation(location));
+    }
+
     public static Location blockLocation(Location location) {
         return new Location(location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
     }

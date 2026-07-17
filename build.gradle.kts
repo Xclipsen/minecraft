@@ -5,6 +5,7 @@ import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.bundling.Jar
 import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.jvm.toolchain.JavaLanguageVersion
+import java.security.MessageDigest
 
 plugins {
     base
@@ -44,11 +45,37 @@ tasks.named("assemble") {
     dependsOn("buildSeedfinderTool")
 }
 
+val citizensRuntimeJar = layout.projectDirectory.file(".local-challenge-network/pvp-jars/citizens.jar")
+val citizensRuntimeSha256 = "cbd2c507c634a58f327bdfcc0cff9fffe33367c34da3fe1c38a51614d2fefcbf"
+
+val validateCitizensRuntimeJar = tasks.register("validateCitizensRuntimeJar") {
+    group = "minecraft"
+    description = "Validates the separately supplied Citizens runtime jar."
+
+    doLast {
+        if (!citizensRuntimeJar.asFile.isFile) {
+            throw GradleException(
+                "Missing Citizens runtime jar: ${citizensRuntimeJar.asFile}. " +
+                    "Supply Citizens separately at .local-challenge-network/pvp-jars/citizens.jar; this task does not download it."
+            )
+        }
+        val actualHash = MessageDigest.getInstance("SHA-256")
+            .digest(citizensRuntimeJar.asFile.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        if (actualHash != citizensRuntimeSha256) {
+            throw GradleException(
+                "Citizens runtime jar has unexpected SHA-256: $actualHash. " +
+                    "Expected Citizens 2.0.43-b4215 ($citizensRuntimeSha256)."
+            )
+        }
+    }
+}
+
 tasks.register<Copy>("installLocalNetworkPlugins") {
     group = "minecraft"
     description = "Copies built plugin jars into .local-challenge-network for local testing."
 
-    dependsOn(":challenge-plugin:jar", ":lobby-plugin:jar", ":pvp-plugin:jar", ":seed-validator-plugin:jar", ":velocity-plugin:jar", "buildSeedfinderTool")
+    dependsOn(":challenge-plugin:jar", ":lobby-plugin:jar", ":pvp-plugin:jar", ":seed-validator-plugin:jar", ":velocity-plugin:jar", "buildSeedfinderTool", validateCitizensRuntimeJar)
 
     into(layout.projectDirectory.dir(".local-challenge-network"))
 
@@ -80,6 +107,7 @@ tasks.register<Copy>("installLocalNetworkPlugins") {
         if (pvpPlugins.isDirectory) {
             copy {
                 from(project(":pvp-plugin").tasks.named<Jar>("jar"))
+                from(citizensRuntimeJar)
                 into(pvpPlugins)
             }
         }
@@ -125,6 +153,14 @@ tasks.register("updateLocalPluginCatalog") {
                 "path" to "pvp-jars/la-pvp.jar",
                 "type" to "paper",
                 "module" to "pvp-plugin"
+            ),
+            linkedMapOf(
+                "id" to "citizens",
+                "path" to "pvp-jars/citizens.jar",
+                "type" to "paper",
+                "runtime" to true,
+                "version" to "2.0.43-b4215",
+                "sha256" to citizensRuntimeSha256
             )
         )
 

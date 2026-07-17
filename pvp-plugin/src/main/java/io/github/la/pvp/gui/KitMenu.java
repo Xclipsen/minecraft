@@ -81,6 +81,7 @@ public final class KitMenu implements InventoryHolder {
             lore.add("");
             lore.add("Left-click: Queue this kit");
             lore.add("Right-click: Preview contents");
+            lore.add("Shift-click: Fight a training bot");
             this.inventory.setItem(slots[index], PvpMenu.item(kit.icon(), kit.displayName(), queued ? NamedTextColor.GREEN : NamedTextColor.YELLOW, lore));
             this.actions.put(slots[index], new Action(ActionType.QUEUE, kit.id()));
             index++;
@@ -97,7 +98,9 @@ public final class KitMenu implements InventoryHolder {
         summary.addAll(this.previewKit.description());
         summary.add("");
         summary.add("Left-click: Queue this kit");
+        summary.add("Shift-click: Fight a training bot");
         this.inventory.setItem(4, PvpMenu.item(this.previewKit.icon(), this.previewKit.displayName(), NamedTextColor.YELLOW, summary));
+        this.actions.put(4, new Action(ActionType.QUEUE, this.previewKit.id()));
         int slot = 10;
         for (org.bukkit.inventory.ItemStack item : this.previewKit.previewItems()) {
             while (slot < 44 && this.inventory.getItem(slot) != null && this.inventory.getItem(slot).getType() != Material.BLACK_STAINED_GLASS_PANE) {

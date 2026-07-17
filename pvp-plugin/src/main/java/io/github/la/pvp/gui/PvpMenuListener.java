@@ -1,5 +1,6 @@
 package io.github.la.pvp.gui;
 
+import io.github.la.pvp.bot.BotManager;
 import io.github.la.pvp.kit.KitManager;
 import io.github.la.pvp.kit.PvpKit;
 import io.github.la.pvp.match.MatchManager;
@@ -24,12 +25,14 @@ public final class PvpMenuListener implements Listener {
     private final KitManager kitManager;
     private final StatsService statsService;
     private final MatchManager matchManager;
+    private final BotManager botManager;
 
-    public PvpMenuListener(QueueService queueService, KitManager kitManager, StatsService statsService, MatchManager matchManager) {
+    public PvpMenuListener(QueueService queueService, KitManager kitManager, StatsService statsService, MatchManager matchManager, BotManager botManager) {
         this.queueService = queueService;
         this.kitManager = kitManager;
         this.statsService = statsService;
         this.matchManager = matchManager;
+        this.botManager = botManager;
     }
 
     @EventHandler
@@ -40,6 +43,10 @@ public final class PvpMenuListener implements Listener {
         }
         if (event.getInventory().getHolder() instanceof KitMenu menu) {
             handleKitMenu(event, menu);
+            return;
+        }
+        if (event.getInventory().getHolder() instanceof BotDifficultyMenu menu) {
+            handleBotDifficultyMenu(event, menu);
         }
     }
 
@@ -53,6 +60,9 @@ public final class PvpMenuListener implements Listener {
             return;
         }
         Player player = event.getPlayer();
+        if (!player.hasPermission("lapvp.user")) {
+            return;
+        }
         ItemStack item = event.getItem();
         if (isNamed(item, Material.NETHER_STAR, "PvP Hub")) {
             event.setCancelled(true);
@@ -76,7 +86,7 @@ public final class PvpMenuListener implements Listener {
             playClick(player);
             return;
         }
-        if (isNamed(item, Material.LIME_DYE, "Rematch")) {
+        if (isNamed(item, Material.BLAZE_ROD, "Rematch")) {
             event.setCancelled(true);
             this.matchManager.requestRematch(player);
             playClick(player);
@@ -92,6 +102,10 @@ public final class PvpMenuListener implements Listener {
     private void handlePvpMenu(InventoryClickEvent event, PvpMenu menu) {
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+        if (!player.hasPermission("lapvp.user")) {
+            player.closeInventory();
             return;
         }
         PvpMenu.Action action = menu.action(event.getRawSlot());
@@ -124,6 +138,10 @@ public final class PvpMenuListener implements Listener {
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
+        if (!player.hasPermission("lapvp.user")) {
+            player.closeInventory();
+            return;
+        }
         KitMenu.Action action = menu.action(event.getRawSlot());
         if (action == null) {
             return;
@@ -143,6 +161,11 @@ public final class PvpMenuListener implements Listener {
                     player.sendMessage("Unknown kit: " + action.kitId());
                     return;
                 }
+                if (event.isShiftClick()) {
+                    playClick(player);
+                    player.openInventory(new BotDifficultyMenu(kit.get()).inventory());
+                    return;
+                }
                 if (event.isRightClick() && menu.previewKit() == null) {
                     playClick(player);
                     player.openInventory(new KitMenu(this.kitManager, this.queueService, player, kit.get()).inventory());
@@ -155,13 +178,34 @@ public final class PvpMenuListener implements Listener {
         }
     }
 
+    private void handleBotDifficultyMenu(InventoryClickEvent event, BotDifficultyMenu menu) {
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+        if (!player.hasPermission("lapvp.user")) {
+            player.closeInventory();
+            return;
+        }
+        io.github.la.pvp.bot.BotDifficulty difficulty = menu.difficulty(event.getRawSlot());
+        if (difficulty == null) {
+            return;
+        }
+        playClick(player);
+        player.closeInventory();
+        if (this.botManager.startTraining(player, menu.kit(), difficulty)) {
+            this.queueService.leaveQueue(player, false);
+        }
+    }
+
     private void sendStats(Player player, PlayerStats stats) {
         player.sendMessage("PvP Stats for " + stats.name() + ": Wins " + stats.wins()
             + ", Losses " + stats.losses()
             + ", Kills " + stats.kills()
             + ", Deaths " + stats.deaths()
             + ", Streak " + stats.streak()
-            + ", Best " + stats.bestStreak());
+            + ", Best " + stats.bestStreak()
+            + ", Training " + stats.trainingWins() + "W/" + stats.trainingLosses() + "L");
     }
 
     private static boolean isNamed(ItemStack item, Material material, String expectedName) {
