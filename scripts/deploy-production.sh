@@ -103,7 +103,7 @@ rsync -az ".local-challenge-network/servers/lobby/plugins/la-challenge-hub.jar" 
 rsync -az ".local-challenge-network/velocity/plugins/la-challenge-proxy.jar" "$PROD_HOST:$PROD_DIR/velocity/plugins/la-challenge-proxy.jar"
 
 ssh "$PROD_HOST" "chmod +x '$PROD_DIR/tools/seedfinder/seedfinder'"
-ssh "$PROD_HOST" "cd '$PROD_DIR' && if [ -d instances ]; then find instances -mindepth 2 -maxdepth 2 -type d -name plugins -exec cp -f plugin-jars/la-challenge.jar {}/la-challenge.jar \\; ; fi"
+ssh "$PROD_HOST" "cd '$PROD_DIR' && if [ -d instances ]; then find instances -mindepth 2 -maxdepth 2 -type d -name plugins ! -path 'instances/pvp/plugins' -exec cp -f plugin-jars/la-challenge.jar {}/la-challenge.jar \\; ; fi"
 ssh "$PROD_HOST" "cd '$PROD_DIR' && if [ -d instances/pvp/plugins ]; then cp -f pvp-jars/la-pvp.jar instances/pvp/plugins/la-pvp.jar && cp -f pvp-jars/citizens.jar instances/pvp/plugins/citizens.jar; fi"
 
 if [[ "$RESTART" == "1" ]]; then
