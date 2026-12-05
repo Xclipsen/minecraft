@@ -30,29 +30,35 @@ public final class DuelInviteService {
         plugin.getServer().getScheduler().runTaskTimer(plugin, this::expireInvites, 20L, 20L);
     }
 
-    public void invite(Player sender, Player target, String kitId) {
+    public boolean invite(Player sender, Player target, String kitId) {
         if (sender.getUniqueId().equals(target.getUniqueId())) {
             sender.sendMessage("You cannot duel yourself.");
-            return;
+            return false;
         }
         Optional<PvpKit> kit = this.kitManager.kit(kitId);
         if (kit.isEmpty()) {
             sender.sendMessage("Unknown kit: " + kitId);
-            return;
+            return false;
         }
         if (this.matchManager.isBusy(sender.getUniqueId()) || this.matchManager.isBusy(target.getUniqueId())) {
             sender.sendMessage("Both players must be out of matches.");
-            return;
+            return false;
         }
         if (this.queueService.isQueued(sender.getUniqueId()) || this.queueService.isQueued(target.getUniqueId())) {
             sender.sendMessage("Both players must leave queues before dueling.");
-            return;
+            return false;
+        }
+        Invite existing = this.invitesByTarget.getOrDefault(target.getUniqueId(), Map.of()).get(sender.getUniqueId());
+        if (existing != null && existing.expiresAt() > System.currentTimeMillis()) {
+            sender.sendMessage("A duel invite to " + target.getName() + " is already pending.");
+            return false;
         }
         long expiresAt = System.currentTimeMillis() + this.ttlSeconds * 1000L;
         this.invitesByTarget.computeIfAbsent(target.getUniqueId(), ignored -> new HashMap<>())
             .put(sender.getUniqueId(), new Invite(sender.getUniqueId(), target.getUniqueId(), kit.get().id(), expiresAt));
         sender.sendMessage("Duel invite sent to " + target.getName() + " with kit " + kit.get().displayName() + ".");
         target.sendMessage(sender.getName() + " invited you to a duel with kit " + kit.get().displayName() + ". Use /duel accept " + sender.getName() + " or /duel deny " + sender.getName() + ".");
+        return true;
     }
 
     public void accept(Player target, String senderName) {
@@ -101,6 +107,24 @@ public final class DuelInviteService {
         }
     }
 
+    public void accept(Player target, UUID senderUuid) {
+        Invite invite = invite(target, senderUuid);
+        if (invite == null) {
+            target.sendMessage("No active invite from that player.");
+            return;
+        }
+        accept(target, invite);
+    }
+
+    public void deny(Player target, UUID senderUuid) {
+        Invite invite = invite(target, senderUuid);
+        if (invite == null) {
+            target.sendMessage("No active invite from that player.");
+            return;
+        }
+        deny(target, invite);
+    }
+
     public void clearPlayer(UUID uuid) {
         this.invitesByTarget.remove(uuid);
         for (Map<UUID, Invite> invites : this.invitesByTarget.values()) {
@@ -125,6 +149,47 @@ public final class DuelInviteService {
             }
         }
         return null;
+    }
+
+    private Invite invite(Player target, UUID senderUuid) {
+        expireInvites();
+        return this.invitesByTarget.getOrDefault(target.getUniqueId(), Map.of()).get(senderUuid);
+    }
+
+    private void accept(Player target, Invite invite) {
+        Player sender = Bukkit.getPlayer(invite.sender());
+        if (sender == null || !sender.isOnline()) {
+            remove(invite);
+            target.sendMessage("That player is no longer online.");
+            return;
+        }
+        Optional<PvpKit> kit = this.kitManager.kit(invite.kitId());
+        if (kit.isEmpty()) {
+            remove(invite);
+            target.sendMessage("The invite kit no longer exists.");
+            return;
+        }
+        if (this.matchManager.isBusy(sender.getUniqueId()) || this.matchManager.isBusy(target.getUniqueId())
+            || this.queueService.isQueued(sender.getUniqueId()) || this.queueService.isQueued(target.getUniqueId())) {
+            target.sendMessage("Both players must be available before the duel can start.");
+            return;
+        }
+        boolean started = this.matchManager.startMatch(sender, target, kit.get());
+        if (!started) {
+            target.sendMessage("No free arena for " + kit.get().displayName() + " right now.");
+            sender.sendMessage("No free arena for " + kit.get().displayName() + " right now.");
+            return;
+        }
+        remove(invite);
+    }
+
+    private void deny(Player target, Invite invite) {
+        Player sender = Bukkit.getPlayer(invite.sender());
+        remove(invite);
+        target.sendMessage("Duel invite denied.");
+        if (sender != null) {
+            sender.sendMessage(target.getName() + " denied your duel invite.");
+        }
     }
 
     private void remove(Invite invite) {

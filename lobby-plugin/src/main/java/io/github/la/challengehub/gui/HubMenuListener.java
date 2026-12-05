@@ -2,26 +2,28 @@ package io.github.la.challengehub.gui;
 
 import io.github.la.challengehub.controller.ChallengeServerController;
 import io.github.la.challengehub.controller.ControllerException;
+import io.github.la.challengehub.controller.FileChallengeServerController;
 import io.github.la.challengehub.controller.InstanceCreateOptions;
 import io.github.la.challengehub.controller.InstanceDescriptor;
+import io.github.la.challengehub.controller.InstanceMode;
 import io.github.la.challengehub.controller.InstanceStatus;
+import io.github.la.challengehub.controller.WhitelistEntry;
 import io.github.la.challengehub.proxy.HubProxyBridge;
 import io.github.la.challengehub.seed.SeedFinderService;
 import io.github.la.challengehub.seed.SeedSearchCriteria;
 import io.github.la.challengehub.seed.SeedSearchResult;
-import io.papermc.paper.event.player.AsyncChatEvent;
+import io.github.la.challengehub.testing.HardcoreTestingSessionManager;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -35,14 +37,23 @@ public final class HubMenuListener implements Listener {
     private final ChallengeServerController controller;
     private final HubProxyBridge proxyBridge;
     private final SeedFinderService seedFinderService;
+    private final HardcoreTestingSessionManager testingSessionManager;
     private final Map<UUID, CreatorDraft> drafts = new ConcurrentHashMap<>();
-    private final Map<UUID, CreatorDraft> awaitingName = new ConcurrentHashMap<>();
+    private final Map<String, Long> clickDebounce = new ConcurrentHashMap<>();
+    private final Set<String> pendingConnections = ConcurrentHashMap.newKeySet();
 
-    public HubMenuListener(JavaPlugin plugin, ChallengeServerController controller, HubProxyBridge proxyBridge, SeedFinderService seedFinderService) {
+    public HubMenuListener(
+        JavaPlugin plugin,
+        ChallengeServerController controller,
+        HubProxyBridge proxyBridge,
+        SeedFinderService seedFinderService,
+        HardcoreTestingSessionManager testingSessionManager
+    ) {
         this.plugin = plugin;
         this.controller = controller;
         this.proxyBridge = proxyBridge;
         this.seedFinderService = seedFinderService;
+        this.testingSessionManager = testingSessionManager;
     }
 
     @EventHandler
@@ -69,36 +80,37 @@ public final class HubMenuListener implements Listener {
         }
         if (event.getInventory().getHolder() instanceof ResetConfirmMenu menu) {
             handleResetConfirmClick(event, menu);
-        }
-    }
-
-    @EventHandler
-    public void onChatName(AsyncChatEvent event) {
-        Player player = event.getPlayer();
-        CreatorDraft draft = this.awaitingName.remove(player.getUniqueId());
-        if (draft == null) {
             return;
         }
-        event.setCancelled(true);
-        String rawName = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
-        String displayName = cleanDisplayName(rawName);
-        draft.displayName(displayName.isBlank() ? player.getName() + "-challenge" : displayName);
-        this.drafts.put(player.getUniqueId(), draft);
-        this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
-            try {
-                player.sendMessage("Server name set: " + draft.displayName());
-                openCreator(player);
-            } catch (IOException exception) {
-                player.sendMessage("ChallengeHub: " + exception.getMessage());
-            }
-        });
+        if (event.getInventory().getHolder() instanceof ServerManagementMenu menu) {
+            handleManagementClick(event, menu);
+            return;
+        }
+        if (event.getInventory().getHolder() instanceof WhitelistMenu menu) {
+            handleWhitelistClick(event, menu);
+            return;
+        }
+        if (event.getInventory().getHolder() instanceof AddWhitelistPlayerMenu menu) {
+            handleAddWhitelistClick(event, menu);
+            return;
+        }
+        if (event.getInventory().getHolder() instanceof WhitelistRemoveConfirmMenu menu) {
+            handleWhitelistRemoveConfirmClick(event, menu);
+            return;
+        }
+        if (event.getInventory().getHolder() instanceof TextInputMenu menu) {
+            handleTextInputClick(event, menu);
+        }
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         UUID playerUuid = event.getPlayer().getUniqueId();
-        this.awaitingName.remove(playerUuid);
         this.seedFinderService.cancel(playerUuid);
+        this.drafts.remove(playerUuid);
+        String prefix = playerUuid + ":";
+        this.clickDebounce.keySet().removeIf(key -> key.startsWith(prefix));
+        this.pendingConnections.removeIf(key -> key.startsWith(prefix));
     }
 
     private void handleHubClick(InventoryClickEvent event, HubMenu menu) {
@@ -111,149 +123,241 @@ public final class HubMenuListener implements Listener {
             return;
         }
         try {
+            if (!acceptClick(player, "hub:" + action.type() + ":" + action.value())) {
+                player.sendMessage("Please wait; your previous click is still being processed.");
+                return;
+            }
             if (action.type() == HubMenuActionType.OPEN_CREATOR) {
                 openCreator(player);
                 return;
             }
-            if (action.type() == HubMenuActionType.HARDCORE) {
-                handleHardcoreClick(event, menu, player);
-                return;
-            }
-            if (action.type() == HubMenuActionType.PVP) {
-                handlePvpClick(event, menu, player);
-                return;
-            }
-            InstanceDescriptor instance = this.controller.instance(action.value()).orElse(null);
+            InstanceDescriptor instance = switch (action.type()) {
+                case NORMAL -> ensureFixedInstance(player, ChallengeServerController.NORMAL_INSTANCE_ID);
+                case HARDCORE -> ensureFixedInstance(player, ChallengeServerController.HARDCORE_INSTANCE_ID);
+                case PVP -> ensureFixedInstance(player, ChallengeServerController.PVP_INSTANCE_ID);
+                case INSTANCE -> this.controller.instance(action.value()).orElse(null);
+                default -> null;
+            };
             if (instance == null) {
                 player.sendMessage("Instance not found.");
                 return;
             }
-            if (event.isRightClick() && event.isShiftClick()) {
-                player.openInventory(new DeleteConfirmMenu(instance).inventory());
-                return;
-            }
-            if (event.isLeftClick() && event.isShiftClick()) {
-                this.controller.restartInstance(instance.id());
-                player.sendMessage("Instance is restarting: " + instance.id());
-                menu.render(player);
-                return;
+            if (action.type() == HubMenuActionType.HARDCORE) {
+                InstanceDescriptor testing = this.controller.instance(ChallengeServerController.HARDCORE_TESTING_INSTANCE_ID).orElse(null);
+                if (testing != null) {
+                    if (event.isRightClick()) {
+                        requireOwner(player, instance);
+                        player.closeInventory();
+                        this.testingSessionManager.stop(player);
+                        player.sendMessage("Stopping testing and restoring Hardcore...");
+                    } else {
+                        startAndConnect(player, testing);
+                    }
+                    return;
+                }
             }
             if (event.isRightClick()) {
-                if (instance.status() == InstanceStatus.STOPPING) {
-                    player.sendMessage("Instance is already stopping: " + instance.id());
-                } else if (instance.status() == InstanceStatus.ONLINE || instance.status() == InstanceStatus.STARTING || instance.status() == InstanceStatus.RESTARTING) {
-                    this.controller.stopInstance(instance.id());
-                    player.sendMessage("Instance is stopping: " + instance.id());
-                } else {
-                    this.controller.startInstance(instance.id());
-                    player.sendMessage("Instance is starting: " + instance.id());
+                if (!isOwner(player, instance)) {
+                    player.sendMessage("Only the server owner can open management.");
+                    return;
                 }
-                menu.render(player);
+                player.openInventory(new ServerManagementMenu(instance).inventory());
                 return;
             }
-            if (instance.status() == InstanceStatus.STOPPING) {
-                player.sendMessage("Instance is stopping: " + instance.id());
-                return;
-            }
-            if (instance.status() == InstanceStatus.STOPPED || instance.status() == InstanceStatus.CRASHED) {
-                InstanceDescriptor started = this.controller.startInstance(instance.id());
-                player.sendMessage("Instance is starting: " + started.id() + ". Connecting soon.");
-                menu.render(player);
-                this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> scheduleConnectWhenReady(player, started), 40L);
-                return;
-            }
-            scheduleConnectWhenReady(player, instance);
+            startAndConnect(player, instance);
         } catch (ControllerException | IOException exception) {
             player.sendMessage("ChallengeHub: " + exception.getMessage());
         }
     }
 
-    private void handleHardcoreClick(InventoryClickEvent event, HubMenu menu, Player player) throws IOException, ControllerException {
-        playClick(player);
-        if (event.isRightClick() && event.isShiftClick()) {
-            if (this.controller.instance(ChallengeServerController.HARDCORE_INSTANCE_ID).isEmpty()) {
-                player.sendMessage("Hardcore server has not been created yet.");
-                return;
-            }
-            openResetConfirm(player);
-            return;
+    private InstanceDescriptor ensureFixedInstance(Player player, String instanceId) throws IOException, ControllerException {
+        InstanceDescriptor existing = this.controller.instance(instanceId).orElse(null);
+        if (existing != null) {
+            return existing;
         }
-
-        InstanceDescriptor instance = this.controller.ensureHardcoreInstance(player.getUniqueId(), player.getName());
-        if (event.isLeftClick() && event.isShiftClick()) {
-            this.controller.restartInstance(instance.id());
-            player.sendMessage("Hardcore server is restarting.");
-            menu.render(player);
-            return;
+        if (!canManage(player)) {
+            throw new ControllerException("This persistent server has not been initialized yet.");
         }
-        if (event.isRightClick()) {
-            if (instance.status() == InstanceStatus.STOPPING) {
-                player.sendMessage("Hardcore server is already stopping.");
-            } else if (instance.status() == InstanceStatus.ONLINE || instance.status() == InstanceStatus.STARTING || instance.status() == InstanceStatus.RESTARTING) {
-                this.controller.stopInstance(instance.id());
-                player.sendMessage("Hardcore server is stopping.");
-            } else {
-                this.controller.startInstance(instance.id());
-                player.sendMessage("Hardcore server is starting.");
-            }
-            menu.render(player);
-            return;
-        }
-
-        if (instance.status() == InstanceStatus.STOPPED || instance.status() == InstanceStatus.CRASHED) {
-            instance = this.controller.startInstance(instance.id());
-            player.sendMessage("Hardcore server is starting. Connecting soon.");
-            InstanceDescriptor started = instance;
-            this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> scheduleConnectWhenReady(player, started), 40L);
-            return;
-        }
-        if (instance.status() == InstanceStatus.STOPPING) {
-            player.sendMessage("Hardcore server is stopping.");
-            return;
-        }
-        scheduleConnectWhenReady(player, instance);
+        return switch (instanceId) {
+            case ChallengeServerController.NORMAL_INSTANCE_ID -> this.controller.ensureNormalInstance(player.getUniqueId(), player.getName());
+            case ChallengeServerController.HARDCORE_INSTANCE_ID -> this.controller.ensureHardcoreInstance(player.getUniqueId(), player.getName());
+            case ChallengeServerController.PVP_INSTANCE_ID -> this.controller.ensurePvpInstance(player.getUniqueId(), player.getName());
+            default -> throw new ControllerException("Unknown persistent server: " + instanceId);
+        };
     }
 
-    private void handlePvpClick(InventoryClickEvent event, HubMenu menu, Player player) throws IOException, ControllerException {
-        playClick(player);
-        if (event.isRightClick() && event.isShiftClick()) {
-            player.sendMessage("PvP practice is protected and cannot be deleted from the hub.");
-            return;
-        }
-
-        InstanceDescriptor instance = this.controller.ensurePvpInstance(player.getUniqueId(), player.getName());
-        if (event.isLeftClick() && event.isShiftClick()) {
-            this.controller.restartInstance(instance.id());
-            player.sendMessage("PvP practice is restarting.");
-            menu.render(player);
-            return;
-        }
-        if (event.isRightClick()) {
-            if (instance.status() == InstanceStatus.STOPPING) {
-                player.sendMessage("PvP practice is already stopping.");
-            } else if (instance.status() == InstanceStatus.ONLINE || instance.status() == InstanceStatus.STARTING || instance.status() == InstanceStatus.RESTARTING) {
-                this.controller.stopInstance(instance.id());
-                player.sendMessage("PvP practice is stopping.");
-            } else {
-                this.controller.startInstance(instance.id());
-                player.sendMessage("PvP practice is starting.");
+    private void handleManagementClick(InventoryClickEvent event, ServerManagementMenu menu) {
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        ServerManagementMenu.Action action = menu.action(event.getRawSlot());
+        if (action == null || !acceptClick(player, "manage:" + menu.instance().id() + ":" + action)) return;
+        try {
+            InstanceDescriptor instance = this.controller.instance(menu.instance().id()).orElseThrow(() -> new ControllerException("Instance not found."));
+            requireOwner(player, instance);
+            switch (action) {
+                case JOIN_OR_START -> startAndConnect(player, instance);
+                case STOP -> {
+                    InstanceDescriptor updated = this.controller.stopInstance(instance.id());
+                    player.sendMessage("Server is " + updated.status().label().toLowerCase() + ": " + updated.id());
+                    player.openInventory(new ServerManagementMenu(updated).inventory());
+                }
+                case RESTART -> {
+                    InstanceDescriptor updated = this.controller.restartInstance(instance.id());
+                    player.sendMessage("Server is restarting: " + updated.id());
+                    player.openInventory(new ServerManagementMenu(updated).inventory());
+                }
+                case WHITELIST -> openWhitelist(player, instance);
+                case START_TESTING -> {
+                    if (!ChallengeServerController.HARDCORE_INSTANCE_ID.equalsIgnoreCase(instance.id())) {
+                        throw new ControllerException("Testing is available only for Hardcore.");
+                    }
+                    player.closeInventory();
+                    this.testingSessionManager.start(player);
+                }
+                case RESET -> openResetConfirm(player);
+                case DELETE -> player.openInventory(new DeleteConfirmMenu(instance).inventory());
+                case BACK -> openHub(player);
             }
-            menu.render(player);
-            return;
+        } catch (ControllerException | IOException exception) {
+            player.sendMessage("ChallengeHub: " + exception.getMessage());
         }
+    }
 
-        if (instance.status() == InstanceStatus.STOPPED || instance.status() == InstanceStatus.CRASHED) {
-            instance = this.controller.startInstance(instance.id());
-            player.sendMessage("PvP practice is starting. Connecting soon.");
-            InstanceDescriptor started = instance;
-            this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> scheduleConnectWhenReady(player, started), 40L);
+    private void handleWhitelistClick(InventoryClickEvent event, WhitelistMenu menu) {
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        WhitelistMenu.Action action = menu.action(event.getRawSlot());
+        if (action == null || !acceptClick(player, "whitelist:" + menu.instance().id() + ":" + event.getRawSlot())) return;
+        try {
+            InstanceDescriptor instance = this.controller.instance(menu.instance().id()).orElseThrow(() -> new ControllerException("Instance not found."));
+            requireOwner(player, instance);
+            switch (action.type()) {
+                case BACK -> player.openInventory(new ServerManagementMenu(instance).inventory());
+                case ADD -> player.openInventory(new AddWhitelistPlayerMenu(instance, this.controller.listWhitelistEntries(instance.id())).inventory());
+                case PREVIOUS -> player.openInventory(new WhitelistMenu(instance, this.controller.listWhitelistEntries(instance.id()), menu.page() - 1).inventory());
+                case NEXT -> player.openInventory(new WhitelistMenu(instance, this.controller.listWhitelistEntries(instance.id()), menu.page() + 1).inventory());
+                case REMOVE -> {
+                    WhitelistEntry entry = this.controller.listWhitelistEntries(instance.id()).stream()
+                        .filter(candidate -> candidate.uuid().equals(action.playerUuid()))
+                        .findFirst().orElseThrow(() -> new ControllerException("Whitelist entry no longer exists."));
+                    player.openInventory(new WhitelistRemoveConfirmMenu(instance, entry).inventory());
+                }
+            }
+        } catch (ControllerException | IOException exception) {
+            player.sendMessage("ChallengeHub: " + exception.getMessage());
+        }
+    }
+
+    private void handleAddWhitelistClick(InventoryClickEvent event, AddWhitelistPlayerMenu menu) {
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (!acceptClick(player, "whitelist-add:" + menu.instance().id() + ":" + event.getRawSlot())) return;
+        try {
+            InstanceDescriptor instance = this.controller.instance(menu.instance().id()).orElseThrow(() -> new ControllerException("Instance not found."));
+            requireOwner(player, instance);
+            AddWhitelistPlayerMenu.SpecialAction action = menu.action(event.getRawSlot());
+            if (action == AddWhitelistPlayerMenu.SpecialAction.BACK) {
+                openWhitelist(player, instance);
+                return;
+            }
+            if (action == AddWhitelistPlayerMenu.SpecialAction.SEARCH) {
+                player.openInventory(new TextInputMenu(TextInputMenu.Purpose.WHITELIST_NAME, instance, "Player name").inventory());
+                return;
+            }
+            if (action == AddWhitelistPlayerMenu.SpecialAction.PREVIOUS) {
+                player.openInventory(new AddWhitelistPlayerMenu(instance, this.controller.listWhitelistEntries(instance.id()), menu.page() - 1).inventory());
+                return;
+            }
+            if (action == AddWhitelistPlayerMenu.SpecialAction.NEXT) {
+                player.openInventory(new AddWhitelistPlayerMenu(instance, this.controller.listWhitelistEntries(instance.id()), menu.page() + 1).inventory());
+                return;
+            }
+            UUID targetUuid = menu.playerUuid(event.getRawSlot());
+            if (targetUuid == null) return;
+            OfflinePlayer target = Bukkit.getOfflinePlayer(targetUuid);
+            String targetName = target.getName();
+            if (targetName == null) throw new ControllerException("The selected player profile has no name.");
+            addWhitelistPlayer(player, instance, targetUuid, targetName);
+        } catch (ControllerException | IOException exception) {
+            player.sendMessage("ChallengeHub: " + exception.getMessage());
+        }
+    }
+
+    private void handleWhitelistRemoveConfirmClick(InventoryClickEvent event, WhitelistRemoveConfirmMenu menu) {
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (!acceptClick(player, "whitelist-remove:" + menu.instance().id())) return;
+        try {
+            InstanceDescriptor instance = this.controller.instance(menu.instance().id()).orElseThrow(() -> new ControllerException("Instance not found."));
+            requireOwner(player, instance);
+            if (event.getRawSlot() == 11) {
+                openWhitelist(player, instance);
+                return;
+            }
+            if (event.getRawSlot() != 15) return;
+            InstanceDescriptor updated = this.controller.removeWhitelistEntry(instance.id(), menu.entry().uuid());
+            this.proxyBridge.syncAccess(player, updated, this.controller.listWhitelistEntries(updated.id()), true);
+            player.sendMessage(menu.entry().name() + " was removed and returned to the lobby if online.");
+            openWhitelist(player, updated);
+        } catch (ControllerException | IOException exception) {
+            player.sendMessage("ChallengeHub: " + exception.getMessage());
+        }
+    }
+
+    private void handleTextInputClick(InventoryClickEvent event, TextInputMenu menu) {
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player) || event.getRawSlot() != 2 || event.getCurrentItem() == null) return;
+        if (!acceptClick(player, "text-input:" + menu.purpose())) return;
+        String rawText = event.getCurrentItem().getItemMeta().displayName() == null ? ""
+            : PlainTextComponentSerializer.plainText().serialize(event.getCurrentItem().getItemMeta().displayName()).trim();
+        if (menu.purpose() == TextInputMenu.Purpose.SERVER_NAME) {
+            String displayName = cleanDisplayName(rawText);
+            CreatorDraft draft = draft(player);
+            draft.displayName(displayName.isBlank() ? defaultDisplayName(player, draft.mode()) : displayName);
+            try {
+                openCreator(player);
+            } catch (IOException exception) {
+                player.sendMessage("ChallengeHub: " + exception.getMessage());
+            }
             return;
         }
-        if (instance.status() == InstanceStatus.STOPPING) {
-            player.sendMessage("PvP practice is stopping.");
+        InstanceDescriptor instance = menu.instance();
+        if (instance == null) return;
+        resolveAndAddWhitelistPlayer(player, instance, rawText);
+    }
+
+    private void openWhitelist(Player player, InstanceDescriptor instance) throws IOException, ControllerException {
+        requireOwner(player, instance);
+        player.openInventory(new WhitelistMenu(instance, this.controller.listWhitelistEntries(instance.id())).inventory());
+    }
+
+    private void addWhitelistPlayer(Player owner, InstanceDescriptor instance, UUID targetUuid, String targetName) throws IOException, ControllerException {
+        InstanceDescriptor updated = this.controller.addWhitelistEntry(instance.id(), targetUuid, targetName);
+        this.proxyBridge.syncAccess(owner, updated, this.controller.listWhitelistEntries(updated.id()), false);
+        owner.sendMessage(targetName + " was added to " + updated.displayName() + ".");
+        openWhitelist(owner, updated);
+    }
+
+    private void resolveAndAddWhitelistPlayer(Player owner, InstanceDescriptor instance, String playerName) {
+        if (!playerName.matches("[A-Za-z0-9_]{3,16}")) {
+            owner.sendMessage("Invalid Minecraft player name: " + playerName);
             return;
         }
-        scheduleConnectWhenReady(player, instance);
+        owner.closeInventory();
+        owner.sendMessage("Resolving Minecraft account: " + playerName + "...");
+        Bukkit.createPlayerProfile(null, playerName).update().whenComplete((profile, failure) -> this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+            if (failure != null || profile == null || profile.getUniqueId() == null) {
+                owner.sendMessage("Could not resolve Minecraft account: " + playerName);
+                return;
+            }
+            try {
+                InstanceDescriptor current = this.controller.instance(instance.id()).orElseThrow(() -> new ControllerException("Instance not found."));
+                requireOwner(owner, current);
+                addWhitelistPlayer(owner, current, profile.getUniqueId(), profile.getName() == null ? playerName : profile.getName());
+            } catch (ControllerException | IOException exception) {
+                owner.sendMessage("ChallengeHub: " + exception.getMessage());
+            }
+        }));
     }
 
     private void handleDeleteConfirmClick(InventoryClickEvent event, DeleteConfirmMenu menu) {
@@ -268,6 +372,17 @@ public final class HubMenuListener implements Listener {
         try {
             switch (action.type()) {
                 case CONFIRM_DELETE -> {
+                    InstanceDescriptor instance = this.controller.instance(action.value()).orElse(null);
+                    if (instance == null) {
+                        player.sendMessage("Instance not found: " + action.value());
+                        player.openInventory(new HubMenu(this.controller, player).inventory());
+                        return;
+                    }
+                    if (!isOwner(player, instance)) {
+                        player.sendMessage("Only the server owner can manage this instance.");
+                        player.openInventory(new HubMenu(this.controller, player).inventory());
+                        return;
+                    }
                     boolean deleted = this.controller.deleteInstance(action.value());
                     player.sendMessage(deleted ? "Instance deleted: " + action.value() : "Instance not found: " + action.value());
                     player.openInventory(new HubMenu(this.controller, player).inventory());
@@ -293,6 +408,12 @@ public final class HubMenuListener implements Listener {
         try {
             switch (action.type()) {
                 case CONFIRM_RESET -> {
+                    InstanceDescriptor hardcore = this.controller.instance(ChallengeServerController.HARDCORE_INSTANCE_ID).orElse(null);
+                    if (hardcore == null || !isOwner(player, hardcore)) {
+                        player.sendMessage("Only the Hardcore owner can reset this server.");
+                        player.openInventory(new HubMenu(this.controller, player).inventory());
+                        return;
+                    }
                     if (!menu.unlocked()) {
                         player.sendMessage("Reset unlocks in " + menu.remainingSeconds() + "s.");
                         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.6F, 0.8F);
@@ -321,8 +442,17 @@ public final class HubMenuListener implements Listener {
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
+        if (!canManage(player)) {
+            player.sendMessage("Only Challenge Hub admins can create servers.");
+            player.closeInventory();
+            return;
+        }
         CreateMenuAction action = menu.action(event.getRawSlot());
         if (action == null) {
+            return;
+        }
+        if (!acceptClick(player, "creator:" + action.type() + ":" + action.value())) {
+            player.sendMessage("Please wait; your previous click is still being processed.");
             return;
         }
         playClick(player);
@@ -334,12 +464,20 @@ public final class HubMenuListener implements Listener {
                     player.sendMessage("Template: " + action.value());
                     openCreator(player);
                 }
-                case TOGGLE_PLUGIN -> openCreator(player);
+                case TOGGLE_PLUGIN -> {
+                    draft.togglePlugin(action.value());
+                    openCreator(player);
+                }
                 case TOGGLE_CHALLENGE -> {
                     draft.toggleChallenge(action.value());
                     openCreator(player);
                 }
                 case OPEN_CHALLENGE_PRESETS -> openPresets(player);
+                case CYCLE_MODE -> {
+                    draft.cycleMode();
+                    player.sendMessage("Mode: " + draft.mode().label());
+                    openCreator(player);
+                }
                 case CYCLE_DIFFICULTY -> {
                     draft.cycleDifficulty();
                     openCreator(player);
@@ -376,9 +514,7 @@ public final class HubMenuListener implements Listener {
                     openCreator(player);
                 }
                 case SET_NAME -> {
-                    this.awaitingName.put(player.getUniqueId(), draft);
-                    player.closeInventory();
-                    player.sendMessage("Type the server name in chat. The message will not be sent.");
+                    player.openInventory(new TextInputMenu(TextInputMenu.Purpose.SERVER_NAME, null, draft.displayName()).inventory());
                 }
                 case CREATE -> create(player, draft, false);
                 case CREATE_START_JOIN -> create(player, draft, true);
@@ -450,28 +586,33 @@ public final class HubMenuListener implements Listener {
     }
 
     private void create(Player player, CreatorDraft draft, boolean startAndJoin) throws IOException, ControllerException {
+        if (!canManage(player)) {
+            player.sendMessage("Only Challenge Hub admins can create servers.");
+            return;
+        }
         if (draft.templateId() == null || draft.templateId().isBlank()) {
             throw new ControllerException("Please choose a template first.");
         }
         String displayName = cleanDisplayName(draft.displayName());
         if (displayName.isBlank()) {
-            displayName = player.getName() + "-challenge";
+            displayName = defaultDisplayName(player, draft.mode());
         }
+        InstanceCreateOptions options = new InstanceCreateOptions(draft.mode(), draft.difficulty(), draft.enabledChallengeIds(), draft.challengeSettings());
+        CreationRequest request = new CreationRequest(
+            draft.templateId(), List.copyOf(draft.pluginIds()), displayName, startAndJoin, options
+        );
         if (draft.seedFinderEnabled()) {
-            searchSeedThenCreate(player, draft, displayName, startAndJoin);
+            searchSeedThenCreate(player, draft, request, draft.seedSearchCriteria());
             return;
         }
-
-        InstanceCreateOptions options = new InstanceCreateOptions(draft.difficulty(), draft.enabledChallengeIds(), draft.challengeSettings());
-        createWithOptions(player, draft, displayName, startAndJoin, options);
+        createWithOptions(player, request, options);
     }
 
-    private void searchSeedThenCreate(Player player, CreatorDraft draft, String displayName, boolean startAndJoin) {
+    private void searchSeedThenCreate(Player player, CreatorDraft draft, CreationRequest request, SeedSearchCriteria criteria) {
         if (!this.seedFinderService.isAvailable()) {
             player.sendMessage("Seedfinder unavailable. Run ./gradlew installLocalNetworkPlugins.");
             return;
         }
-        SeedSearchCriteria criteria = draft.seedSearchCriteria();
         player.closeInventory();
         player.sendMessage("Searching seed... Criteria: " + criteria.activeSummary() + ", timeout " + criteria.timeoutSeconds() + "s.");
         this.seedFinderService.findSeed(player.getUniqueId(), criteria).whenComplete((result, throwable) -> this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
@@ -486,10 +627,9 @@ public final class HubMenuListener implements Listener {
                 return;
             }
             try {
-                online.sendMessage("Seed found: " + result.seed() + " | " + seedMatches(result));
-                InstanceCreateOptions options = new InstanceCreateOptions(draft.difficulty(), draft.enabledChallengeIds(), draft.challengeSettings())
-                    .withSeed(criteria, result);
-                createWithOptions(online, draft, displayName, startAndJoin, options);
+                online.sendMessage("Seed found: " + seedIds(result) + " | " + seedMatches(result));
+                InstanceCreateOptions options = request.options().withSeed(criteria, result);
+                createWithOptions(online, request, options);
             } catch (ControllerException | IOException exception) {
                 this.drafts.put(player.getUniqueId(), draft);
                 online.sendMessage("ChallengeHub: " + exception.getMessage());
@@ -497,11 +637,13 @@ public final class HubMenuListener implements Listener {
         }));
     }
 
-    private void createWithOptions(Player player, CreatorDraft draft, String displayName, boolean startAndJoin, InstanceCreateOptions options) throws IOException, ControllerException {
-        InstanceDescriptor instance = this.controller.createInstance(draft.templateId(), draft.pluginIds(), player.getUniqueId(), player.getName(), displayName, options);
+    private void createWithOptions(Player player, CreationRequest request, InstanceCreateOptions options) throws IOException, ControllerException {
+        InstanceDescriptor instance = this.controller.createInstance(
+            request.templateId(), request.pluginIds(), player.getUniqueId(), player.getName(), request.displayName(), options
+        );
         this.drafts.remove(player.getUniqueId());
 
-        if (!startAndJoin) {
+        if (!request.startAndJoin()) {
             player.sendMessage("Server created: " + instance.id());
             player.openInventory(new HubMenu(this.controller, player).inventory());
             return;
@@ -514,38 +656,67 @@ public final class HubMenuListener implements Listener {
     }
 
     private void scheduleConnectWhenReady(Player player, InstanceDescriptor instance) {
+        String connectionKey = player.getUniqueId() + ":" + instance.id();
+        if (!this.pendingConnections.add(connectionKey)) {
+            player.sendMessage("Already waiting for " + instance.displayName() + ".");
+            return;
+        }
         player.sendMessage("Waiting for " + instance.id() + "...");
-        connectWhenReady(player.getUniqueId(), instance, 30);
+        connectWhenReady(player.getUniqueId(), instance.id(), 30);
     }
 
-    private void connectWhenReady(UUID playerUuid, InstanceDescriptor instance, int attemptsLeft) {
+    private void connectWhenReady(UUID playerUuid, String instanceId, int attemptsLeft) {
         this.plugin.getServer().getScheduler().runTaskAsynchronously(this.plugin, () -> {
-            boolean ready = isReady(instance);
+            InstanceDescriptor instance;
+            boolean ready;
+            try {
+                instance = this.controller.instance(instanceId).orElse(null);
+                ready = instance != null && isReady(instance);
+            } catch (IOException exception) {
+                instance = null;
+                ready = false;
+            }
+            InstanceDescriptor current = instance;
+            boolean currentReady = ready;
             this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
                 Player player = this.plugin.getServer().getPlayer(playerUuid);
                 if (player == null || !player.isOnline()) {
+                    this.pendingConnections.remove(playerUuid + ":" + instanceId);
                     return;
                 }
-                if (ready) {
+                if (currentReady) {
                     try {
-                        this.proxyBridge.registerAndConnect(player, instance);
-                        player.sendMessage("Connecting to " + instance.id() + "...");
-                    } catch (IOException exception) {
+                        if (!this.controller.canAccess(instanceId, playerUuid)) {
+                            player.sendMessage("You are no longer whitelisted on this server.");
+                            this.pendingConnections.remove(playerUuid + ":" + instanceId);
+                            return;
+                        }
+                        this.proxyBridge.registerAndConnect(player, current, this.controller.listWhitelistEntries(instanceId));
+                        player.sendMessage("Connecting to " + instanceId + "...");
+                    } catch (ControllerException | IOException exception) {
                         player.sendMessage("ChallengeHub: " + exception.getMessage());
+                    } finally {
+                        this.pendingConnections.remove(playerUuid + ":" + instanceId);
                     }
                     return;
                 }
                 if (attemptsLeft <= 1) {
-                    player.sendMessage("Server is not reachable yet: " + instance.id());
+                    player.sendMessage("Server is not reachable yet: " + instanceId);
+                    this.pendingConnections.remove(playerUuid + ":" + instanceId);
                     return;
                 }
-                this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> connectWhenReady(playerUuid, instance, attemptsLeft - 1), 40L);
+                this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> connectWhenReady(playerUuid, instanceId, attemptsLeft - 1), 40L);
             });
         });
     }
 
     private static boolean isReady(InstanceDescriptor instance) {
-        return isReachable(instance.host(), instance.port()) && hasDoneMarker(instance.path().resolve("logs/latest.log"));
+        long startedAt = ProcessHandle.of(instance.pid())
+            .flatMap(handle -> handle.info().startInstant())
+            .map(started -> started.toEpochMilli())
+            .orElse(0L);
+        return isReachable(instance.host(), instance.port())
+            && FileChallengeServerController.hasDoneMarker(instance.path().resolve("logs/latest.log"), startedAt);
     }
 
     private static boolean isReachable(String host, int port) {
@@ -557,36 +728,85 @@ public final class HubMenuListener implements Listener {
         }
     }
 
-    private static boolean hasDoneMarker(Path logFile) {
-        try {
-            if (!Files.isRegularFile(logFile)) {
-                return false;
-            }
-            long size = Files.size(logFile);
-            int bytesToRead = (int) Math.min(size, 64 * 1024L);
-            try (InputStream input = Files.newInputStream(logFile)) {
-                long skipped = input.skip(Math.max(0L, size - bytesToRead));
-                while (skipped < size - bytesToRead) {
-                    long next = input.skip(size - bytesToRead - skipped);
-                    if (next <= 0L) {
-                        break;
-                    }
-                    skipped += next;
-                }
-                return new String(input.readNBytes(bytesToRead), StandardCharsets.UTF_8).contains("Done (");
-            }
-        } catch (IOException ignored) {
-            return false;
+    public void openHub(Player player) throws IOException {
+        if (!hasHubPermission(player)) {
+            return;
         }
+        player.openInventory(new HubMenu(this.controller, player).inventory());
     }
 
-    private void openCreator(Player player) throws IOException {
+    public void openCreator(Player player) throws IOException {
+        if (!hasHubPermission(player)) {
+            return;
+        }
+        if (!canManage(player)) {
+            player.sendMessage("Only Challenge Hub admins can create servers.");
+            return;
+        }
         CreatorDraft draft = draft(player);
         player.openInventory(new CreateMenu(this.controller, draft, player, this.seedFinderService.isAvailable()).inventory());
     }
 
+    public void createStartConnectPvp(Player player) throws IOException, ControllerException {
+        if (!hasHubPermission(player)) {
+            return;
+        }
+        InstanceDescriptor instance = this.controller.instance(ChallengeServerController.PVP_INSTANCE_ID).orElse(null);
+        if (instance == null) {
+            if (!canManage(player)) {
+                player.sendMessage("PvP practice has not been started yet.");
+                return;
+            }
+            instance = this.controller.ensurePvpInstance(player.getUniqueId(), player.getName());
+        }
+        startAndConnect(player, instance);
+    }
+
+    private void startAndConnect(Player player, InstanceDescriptor instance) throws IOException, ControllerException {
+        if (!this.controller.canAccess(instance.id(), player.getUniqueId())) {
+            throw new ControllerException("You are not whitelisted on this server.");
+        }
+        InstanceDescriptor target = instance;
+        if (instance.status() == InstanceStatus.STOPPED || instance.status() == InstanceStatus.CRASHED) {
+            target = this.controller.startInstance(instance.id());
+            player.sendMessage(instance.displayName() + " is starting. You will connect automatically.");
+        } else if (instance.status() == InstanceStatus.STOPPING) {
+            player.sendMessage(instance.displayName() + " is currently stopping. Please wait.");
+            return;
+        } else if (instance.status() == InstanceStatus.STARTING || instance.status() == InstanceStatus.RESTARTING) {
+            player.sendMessage(instance.displayName() + " is already starting. You will connect automatically.");
+        }
+        scheduleConnectWhenReady(player, target);
+    }
+
+    private static boolean hasHubPermission(Player player) {
+        if (player.hasPermission("challengehub.user")) {
+            return true;
+        }
+        player.sendMessage("No permission for the Challenge Hub.");
+        return false;
+    }
+
+    private void requireOwner(Player player, InstanceDescriptor instance) throws ControllerException {
+        if (!isOwner(player, instance)) {
+            throw new ControllerException("Only the server owner can manage this instance.");
+        }
+    }
+
+    private boolean isOwner(Player player, InstanceDescriptor instance) {
+        return this.controller.isOwner(instance, player.getUniqueId());
+    }
+
+    private boolean acceptClick(Player player, String action) {
+        long now = System.currentTimeMillis();
+        String key = player.getUniqueId() + ":" + action;
+        Long previous = this.clickDebounce.put(key, now);
+        return previous == null || now - previous >= 750L;
+    }
+
     private void openPresets(Player player) {
-        player.openInventory(new ChallengePresetMenu(draft(player)).inventory());
+        CreatorDraft draft = draft(player);
+        player.openInventory(new ChallengePresetMenu(draft).inventory());
     }
 
     private void openSettings(Player player, String challengeId) {
@@ -613,6 +833,14 @@ public final class HubMenuListener implements Listener {
         return this.drafts.computeIfAbsent(player.getUniqueId(), uuid -> new CreatorDraft(player.getName() + "-challenge"));
     }
 
+    private static boolean canManage(Player player) {
+        return player.hasPermission("challengehub.admin");
+    }
+
+    private static String defaultDisplayName(Player player, InstanceMode mode) {
+        return player.getName() + "-challenge";
+    }
+
     private static String cleanDisplayName(String rawName) {
         String trimmed = rawName == null ? "" : rawName.trim();
         String cleaned = trimmed.replaceAll("[^A-Za-z0-9_.-]+", "-").replaceAll("(^-|-$)", "");
@@ -633,11 +861,26 @@ public final class HubMenuListener implements Listener {
         return matches.isEmpty() ? "spawn only" : String.join(", ", matches);
     }
 
+    private static String seedIds(SeedSearchResult result) {
+        return result.netherSeed().isPresent()
+            ? "Overworld " + result.seed() + " | Nether " + result.netherSeed().getAsLong()
+            : Long.toString(result.seed());
+    }
+
     private static String rootMessage(Throwable throwable) {
         Throwable current = throwable;
         while (current.getCause() != null) {
             current = current.getCause();
         }
         return current.getMessage() == null ? current.getClass().getSimpleName() : current.getMessage();
+    }
+
+    private record CreationRequest(
+        String templateId,
+        List<String> pluginIds,
+        String displayName,
+        boolean startAndJoin,
+        InstanceCreateOptions options
+    ) {
     }
 }

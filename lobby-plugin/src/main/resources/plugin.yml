@@ -1,7 +1,7 @@
 name: LaChallengeHub
 version: ${version}
 main: io.github.la.challengehub.LaChallengeHubPlugin
-api-version: '26.1.2'
+api-version: '26.3'
 load: STARTUP
 description: Lobby management plugin for local challenge server instances.
 author: la

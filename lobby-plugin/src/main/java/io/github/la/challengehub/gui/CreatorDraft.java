@@ -1,5 +1,6 @@
 package io.github.la.challengehub.gui;
 
+import io.github.la.challengehub.controller.InstanceMode;
 import io.github.la.challengehub.seed.SeedSearchCriteria;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -9,6 +10,7 @@ import java.util.Map;
 import org.bukkit.Difficulty;
 
 public final class CreatorDraft {
+    private InstanceMode mode = InstanceMode.CHALLENGE;
     private String templateId;
     private final Set<String> pluginIds = new LinkedHashSet<>();
     private final Set<String> enabledChallengeIds = new LinkedHashSet<>();
@@ -20,6 +22,14 @@ public final class CreatorDraft {
 
     public CreatorDraft(String displayName) {
         this.displayName = displayName;
+    }
+
+    public InstanceMode mode() {
+        return this.mode;
+    }
+
+    public void cycleMode() {
+        this.mode = InstanceMode.CHALLENGE;
     }
 
     public String templateId() {

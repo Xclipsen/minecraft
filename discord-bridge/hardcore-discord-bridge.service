@@ -1,0 +1,26 @@
+[Unit]
+Description=Hardcore Minecraft Discord bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@PROD_DIR@/discord-bridge
+EnvironmentFile=@PROD_DIR@/secrets/hardcore-discord.env
+ExecStart=@NODE_PATH@ @PROD_DIR@/discord-bridge/hardcore-discord-bridge.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

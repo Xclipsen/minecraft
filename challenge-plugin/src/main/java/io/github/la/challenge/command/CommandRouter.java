@@ -14,14 +14,17 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
 
 public final class CommandRouter implements CommandExecutor, TabCompleter {
     private static final List<String> SUBCOMMANDS = List.of("menu", "start", "pause", "resume", "stop", "reset", "status", "toggle", "exclude");
     private static final List<String> TIMER_SUBCOMMANDS = List.of("start", "pause", "resume", "stop", "reset", "status");
     private final ChallengeManager manager;
     private final TimerService timer;
+    private final JavaPlugin plugin;
 
-    public CommandRouter(ChallengeManager manager, TimerService timer) {
+    public CommandRouter(JavaPlugin plugin, ChallengeManager manager, TimerService timer) {
+        this.plugin = plugin;
         this.manager = manager;
         this.timer = timer;
     }
@@ -29,9 +32,18 @@ public final class CommandRouter implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         boolean locked = this.manager.settingsLocked();
-        String subcommand = args.length == 0 ? (locked ? "status" : "menu") : args[0].toLowerCase(Locale.ROOT);
-        if (locked && !TIMER_SUBCOMMANDS.contains(subcommand)) {
+        String subcommand = args.length == 0 ? "menu" : args[0].toLowerCase(Locale.ROOT);
+        if (locked && !TIMER_SUBCOMMANDS.contains(subcommand) && !"menu".equals(subcommand)) {
             sender.sendMessage("Challenge settings are locked on this server.");
+            return true;
+        }
+        boolean mutation = !List.of("menu", "status").contains(subcommand);
+        if (mutation && !canManage(sender)) {
+            sender.sendMessage("Only this server's owner can change challenge controls.");
+            return true;
+        }
+        if (mutation && TIMER_SUBCOMMANDS.contains(subcommand) && this.plugin.getConfig().getBoolean("management.timer-read-only", false)) {
+            sender.sendMessage("The Normal Survival timer is automatic and cannot be changed.");
             return true;
         }
         switch (subcommand) {
@@ -40,7 +52,7 @@ public final class CommandRouter implements CommandExecutor, TabCompleter {
                     sender.sendMessage("Only players can open the GUI.");
                     return true;
                 }
-                player.openInventory(new ChallengeMenu(this.manager).inventory());
+                player.openInventory(new ChallengeMenu(this.manager, this.timer).inventory());
             }
             case "start" -> {
                 this.timer.start();
@@ -99,6 +111,14 @@ public final class CommandRouter implements CommandExecutor, TabCompleter {
 
     private void broadcast(String message) {
         Bukkit.broadcastMessage(message);
+    }
+
+    private boolean canManage(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            return true;
+        }
+        String rawOwner = this.plugin.getConfig().getString("management.owner-uuid", "");
+        return player.isOp() || player.getUniqueId().toString().equalsIgnoreCase(rawOwner);
     }
 
     private String timerState() {

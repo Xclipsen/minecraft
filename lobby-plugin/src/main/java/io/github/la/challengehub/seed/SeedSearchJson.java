@@ -3,6 +3,7 @@ package io.github.la.challengehub.seed;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 
 final class SeedSearchJson {
     private SeedSearchJson() {
@@ -30,22 +31,6 @@ final class SeedSearchJson {
         return new ParsedSeedSearch(best, List.copyOf(candidates), false, message);
     }
 
-    static SeedFeatureMatch parseLavaValidationResult(String json) {
-        Map<String, Object> root = object(SimpleJson.parse(json));
-        if (!bool(root.get("success"), false)) {
-            return null;
-        }
-        return new SeedFeatureMatch(
-            "lava_pool",
-            "overworld",
-            integer(root.get("x"), 0),
-            integer(root.get("y"), 0),
-            integer(root.get("z"), 0),
-            number(root.get("distance"), 0.0D),
-            true
-        );
-    }
-
     private static SeedSearchResult result(Map<String, Object> root) {
         List<SeedFeatureMatch> matches = new ArrayList<>();
         Object rawMatches = root.get("matches");
@@ -65,6 +50,7 @@ final class SeedSearchJson {
         }
         return new SeedSearchResult(
             longValue(root.get("seed"), 0L),
+            optionalLong(root.get("netherSeed")),
             integer(root.get("score"), 0),
             bool(root.get("complete"), true),
             matches,
@@ -101,6 +87,10 @@ final class SeedSearchJson {
             return number.longValue();
         }
         return fallback;
+    }
+
+    private static OptionalLong optionalLong(Object value) {
+        return value instanceof Number number ? OptionalLong.of(number.longValue()) : OptionalLong.empty();
     }
 
     private static double number(Object value, double fallback) {

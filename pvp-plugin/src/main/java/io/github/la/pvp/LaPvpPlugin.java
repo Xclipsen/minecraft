@@ -119,7 +119,7 @@ public final class LaPvpPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new PlayerLifecycleListener(this, this.matchManager, this.queueService, this.duelInviteService, this.statsService, this.spawn), this);
         getServer().getPluginManager().registerEvents(new ProtectionListener(this.matchManager), this);
         getServer().getPluginManager().registerEvents(this.botManager, this);
-        getServer().getPluginManager().registerEvents(new PvpMenuListener(this.queueService, this.kitManager, this.statsService, this.matchManager, this.botManager), this);
+        getServer().getPluginManager().registerEvents(new PvpMenuListener(this.queueService, this.kitManager, this.statsService, this.matchManager, this.botManager, this.duelInviteService), this);
     }
 
     private void registerCommands() {

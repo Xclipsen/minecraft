@@ -1,6 +1,7 @@
 package io.github.la.challengehub.gui;
 
 import io.github.la.challengehub.controller.ChallengeServerController;
+import io.github.la.challengehub.controller.PluginDescriptor;
 import io.github.la.challengehub.controller.TemplateDescriptor;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -54,10 +55,48 @@ public final class CreateMenu implements InventoryHolder {
         ensureDefaultTemplate();
 
         renderBackground();
-        this.inventory.setItem(4, item(Material.NETHER_STAR, "Server Creator", NamedTextColor.AQUA, summaryLore()));
+        this.inventory.setItem(4, item(Material.NETHER_STAR, "Challenge Server Creator", NamedTextColor.AQUA, summaryLore()));
+        renderTemplates();
         renderSettings();
         renderSeedfinder();
+        renderPlugins();
         renderActions();
+    }
+
+    private void renderTemplates() throws IOException {
+        int[] slots = {10, 11, 12, 13, 14, 15, 16};
+        List<TemplateDescriptor> templates = this.controller.listTemplates();
+        for (int index = 0; index < Math.min(slots.length, templates.size()); index++) {
+            TemplateDescriptor template = templates.get(index);
+            boolean selected = template.id().equals(this.draft.templateId());
+            this.inventory.setItem(slots[index], item(
+                selected ? Material.LIME_CONCRETE : Material.GRAY_CONCRETE,
+                template.id(),
+                selected ? NamedTextColor.GREEN : NamedTextColor.GRAY,
+                List.of(selected ? "Selected template" : "Click to select template")
+            ));
+            this.actions.put(slots[index], CreateMenuAction.selectTemplate(template.id()));
+        }
+    }
+
+    private void renderPlugins() throws IOException {
+        int[] slots = {37, 38, 39, 40, 41, 42, 43};
+        List<PluginDescriptor> plugins = this.controller.listPlugins().stream()
+            .filter(plugin -> !ChallengeServerController.CORE_CHALLENGE_PLUGIN_ID.equalsIgnoreCase(plugin.id()))
+            .filter(plugin -> !ChallengeServerController.PVP_PLUGIN_ID.equalsIgnoreCase(plugin.id()))
+            .limit(slots.length)
+            .toList();
+        for (int index = 0; index < plugins.size(); index++) {
+            PluginDescriptor plugin = plugins.get(index);
+            boolean selected = this.draft.hasPlugin(plugin.id());
+            this.inventory.setItem(slots[index], item(
+                selected ? Material.ENCHANTED_BOOK : Material.BOOK,
+                plugin.id(),
+                selected ? NamedTextColor.GREEN : NamedTextColor.GRAY,
+                List.of(selected ? "Selected modifier" : "Click to add modifier")
+            ));
+            this.actions.put(slots[index], CreateMenuAction.togglePlugin(plugin.id()));
+        }
     }
 
     private void renderBackground() {
@@ -70,9 +109,14 @@ public final class CreateMenu implements InventoryHolder {
     }
 
     private void renderSettings() {
+        this.inventory.setItem(19, item(Material.NETHER_STAR, "Mode: Challenge", NamedTextColor.AQUA, List.of(
+            "Current: " + this.draft.mode().label(),
+            "Challenge presets and seedfinder"
+        )));
+
         this.inventory.setItem(20, item(Material.NAME_TAG, "Server Name", NamedTextColor.YELLOW, List.of(
             "Current: " + valueOrDash(this.draft.displayName()),
-            "Action: Click, then type in chat"
+            "Action: Click to open text input"
         )));
         this.actions.put(20, CreateMenuAction.simple(CreateMenuActionType.SET_NAME));
 
@@ -122,17 +166,18 @@ public final class CreateMenu implements InventoryHolder {
     }
 
     private void renderActions() {
+        String mode = this.draft.mode().label();
         this.inventory.setItem(45, item(Material.ARROW, "Back", NamedTextColor.GRAY, List.of("Action: Return to the hub")));
         this.actions.put(45, CreateMenuAction.simple(CreateMenuActionType.BACK));
 
         this.inventory.setItem(50, item(Material.EMERALD, "Create", NamedTextColor.GREEN, List.of(
-            "Action: Prepare the server",
+            "Action: Prepare private " + mode + " server",
             "Start: Later from the hub"
         )));
         this.actions.put(50, CreateMenuAction.simple(CreateMenuActionType.CREATE));
 
         this.inventory.setItem(53, item(Material.LIME_CONCRETE, "Create & Start", NamedTextColor.GREEN, List.of(
-            "Action: Create and launch",
+            "Action: Create and launch " + mode,
             "Connect: Automatically when ready"
         )));
         this.actions.put(53, CreateMenuAction.simple(CreateMenuActionType.CREATE_START_JOIN));
@@ -150,6 +195,7 @@ public final class CreateMenu implements InventoryHolder {
 
     private List<String> summaryLore() {
         List<String> lore = new ArrayList<>();
+        lore.add("Mode: " + this.draft.mode().label());
         lore.add("Name: " + valueOrDash(this.draft.displayName()));
         lore.add("Difficulty: " + difficultyLabel());
         lore.add("Challenges: " + enabledChallengeSummary());
@@ -166,7 +212,7 @@ public final class CreateMenu implements InventoryHolder {
         if (!this.draft.seedFinderEnabled()) {
             return "Random";
         }
-        return this.seedFinderAvailable ? "Seedfinder" : "Seedfinder unavailable";
+        return this.seedFinderAvailable ? "MCSR-style seedfinder" : "Seedfinder unavailable";
     }
 
     private String enabledChallengeSummary() {

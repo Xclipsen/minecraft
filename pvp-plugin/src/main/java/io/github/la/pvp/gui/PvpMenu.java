@@ -91,6 +91,13 @@ public final class PvpMenu implements InventoryHolder {
             "Match: Counts as a loss"
         )));
         this.actions.put(25, new Action(ActionType.LEAVE, ""));
+
+        this.inventory.setItem(27, item(Material.PLAYER_HEAD, "Direct Duel", NamedTextColor.LIGHT_PURPLE, List.of(
+            "Action: Choose an online player",
+            "Then choose one of the seven mirror kits",
+            "Opponent accepts or denies in a GUI"
+        )));
+        this.actions.put(27, new Action(ActionType.OPEN_DUELS, ""));
     }
 
     private List<String> queueLore() {
@@ -163,6 +170,7 @@ public final class PvpMenu implements InventoryHolder {
     public enum ActionType {
         OPEN_KITS,
         SHOW_STATS,
-        LEAVE
+        LEAVE,
+        OPEN_DUELS
     }
 }

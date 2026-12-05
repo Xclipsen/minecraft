@@ -7,6 +7,7 @@ import io.github.la.challengehub.controller.InstanceDescriptor;
 import io.github.la.challengehub.controller.InstanceStatus;
 import io.github.la.challengehub.controller.PluginDescriptor;
 import io.github.la.challengehub.controller.TemplateDescriptor;
+import io.github.la.challengehub.controller.WhitelistEntry;
 import io.github.la.challengehub.gui.HubMenu;
 import io.github.la.challengehub.proxy.HubProxyBridge;
 import io.github.la.challengehub.seed.SeedFinderService;
@@ -17,16 +18,18 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.profile.PlayerProfile;
 
 public final class HubCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBCOMMANDS = List.of(
-        "menu", "templates", "plugins", "list", "overview", "create", "seedfind", "start", "stop", "restart", "delete", "join"
+        "menu", "templates", "plugins", "list", "overview", "create", "seedfind", "start", "stop", "restart", "delete", "join", "whitelist"
     );
     private static final List<String> SEEDFIND_FLAGS = List.of(
         "--village", "--lava-pool", "--ruined-portal", "--ocean", "--good-nether", "--timeout",
@@ -61,6 +64,7 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
                 case "restart" -> restart(sender, args);
                 case "delete" -> delete(sender, args);
                 case "join" -> join(sender, args);
+                case "whitelist" -> whitelist(sender, args);
                 default -> sender.sendMessage("Usage: /" + label + " <" + String.join("|", SUBCOMMANDS) + ">");
             }
         } catch (ControllerException | IOException exception) {
@@ -88,7 +92,15 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
     }
 
     private void listInstances(CommandSender sender) throws IOException {
-        List<InstanceDescriptor> instances = this.controller.listInstances();
+        List<InstanceDescriptor> allInstances = this.controller.listInstances();
+        InstanceDescriptor testing = allInstances.stream()
+            .filter(HubCommand::isTestingInstance)
+            .findFirst()
+            .orElse(null);
+        List<InstanceDescriptor> instances = allInstances.stream()
+            .filter(instance -> !isTestingInstance(instance))
+            .filter(instance -> canAccess(sender, instance))
+            .toList();
         if (instances.isEmpty()) {
             sender.sendMessage("No challenge instances exist.");
             return;
@@ -100,26 +112,89 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
             + ", stopped " + count(instances, InstanceStatus.STOPPED)
             + ", crashed " + count(instances, InstanceStatus.CRASHED));
         for (InstanceDescriptor instance : instances) {
+            String testingDetail = testing != null && ChallengeServerController.HARDCORE_INSTANCE_ID.equalsIgnoreCase(instance.id())
+                ? " | TESTING " + testing.status().label().toLowerCase() + " | original closed"
+                : "";
             sender.sendMessage(instance.id()
+                + " | " + instance.type()
                 + " | " + instance.status().label()
                 + " | " + instance.status().detail()
                 + " | pid " + (instance.hasPid() ? instance.pid() : "-")
                 + " | ready " + readyLabel(instance)
                 + " | since " + sinceLabel(instance)
-                + " | " + instance.host() + ":" + instance.port());
+                + " | " + instance.host() + ":" + instance.port()
+                + testingDetail);
         }
     }
 
     private void create(CommandSender sender, String[] args) throws IOException, ControllerException {
         if (args.length < 3) {
-            sender.sendMessage("Usage: /chub create <template> <name> [pluginId...]");
+            sender.sendMessage("Usage: /chub create <template> <name> [modifierPluginId...]");
             return;
         }
+        authorizeManagement(sender);
         UUID owner = sender instanceof Player player ? player.getUniqueId() : new UUID(0L, 0L);
         String ownerName = sender instanceof Player player ? player.getName() : "Console";
         List<String> pluginIds = args.length > 3 ? Arrays.asList(args).subList(3, args.length) : List.of();
         InstanceDescriptor instance = this.controller.createInstance(args[1], pluginIds, owner, ownerName, args[2], InstanceCreateOptions.defaults());
         sender.sendMessage("Instance created: " + instance.id() + " on " + instance.host() + ":" + instance.port());
+    }
+
+    private void whitelist(CommandSender sender, String[] args) throws ControllerException, IOException {
+        if (args.length < 3) {
+            sender.sendMessage("Usage: /chub whitelist <list|add|remove> <server> [player]");
+            return;
+        }
+        String instanceId = args[2];
+        authorizeOwner(sender, instanceId);
+        if (args[1].equalsIgnoreCase("list") && args.length == 3) {
+            List<String> names = this.controller.listWhitelistEntries(instanceId).stream().map(WhitelistEntry::name).toList();
+            sender.sendMessage("Whitelist " + instanceId + ": " + String.join(", ", names));
+            return;
+        }
+        if (args[1].equalsIgnoreCase("remove") && args.length == 4) {
+            WhitelistEntry entry = this.controller.listWhitelistEntries(instanceId).stream()
+                .filter(candidate -> candidate.name().equalsIgnoreCase(args[3]))
+                .findFirst()
+                .orElseThrow(() -> new ControllerException("Player is not whitelisted: " + args[3]));
+            InstanceDescriptor instance = this.controller.removeWhitelistEntry(instanceId, entry.uuid());
+            syncAccess(sender, instance, true);
+            sender.sendMessage(entry.name() + " was removed from " + instance.id() + ".");
+            return;
+        }
+        if (!args[1].equalsIgnoreCase("add") || args.length != 4) {
+            sender.sendMessage("Usage: /chub whitelist <list|add|remove> <server> [player]");
+            return;
+        }
+        String playerName = args[3];
+        if (!playerName.matches("[A-Za-z0-9_]{3,16}")) {
+            throw new ControllerException("Invalid Minecraft player name: " + playerName);
+        }
+
+        sender.sendMessage("Resolving Minecraft account: " + playerName + "...");
+        PlayerProfile profile = Bukkit.createPlayerProfile(null, playerName);
+        profile.update().whenComplete((resolvedProfile, throwable) -> {
+            if (throwable != null || resolvedProfile == null || resolvedProfile.getUniqueId() == null) {
+                reply(sender, "Could not resolve Minecraft account: " + playerName);
+                return;
+            }
+            String resolvedName = resolvedProfile.getName() == null ? playerName : resolvedProfile.getName();
+            this.plugin.getServer().getScheduler().runTaskAsynchronously(this.plugin, () -> {
+                try {
+                    InstanceDescriptor instance = this.controller.addWhitelistEntry(instanceId, resolvedProfile.getUniqueId(), resolvedName);
+                    this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+                        try {
+                            syncAccess(sender, instance, false);
+                            sender.sendMessage(resolvedName + " was whitelisted on " + instance.id() + ".");
+                        } catch (ControllerException | IOException exception) {
+                            sender.sendMessage("ChallengeHub: " + exception.getMessage());
+                        }
+                    });
+                } catch (ControllerException | IOException exception) {
+                    reply(sender, "ChallengeHub: " + exception.getMessage());
+                }
+            });
+        });
     }
 
     private void seedfind(CommandSender sender, String[] args) {
@@ -146,7 +221,7 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
                 sender.sendMessage("Seed search failed: " + rootMessage(throwable));
                 return;
             }
-            sender.sendMessage("Seed found: " + result.seed() + " | score " + result.score() + " | " + seedMatches(result));
+            sender.sendMessage("Seed found: " + seedIds(result) + " | score " + result.score() + " | " + seedMatches(result));
         }));
     }
 
@@ -155,6 +230,7 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("Usage: /chub start <instance>");
             return;
         }
+        authorizeStart(sender, args[1]);
         InstanceDescriptor instance = this.controller.startInstance(args[1]);
         sender.sendMessage("Instance is starting: " + instance.id());
     }
@@ -164,6 +240,7 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("Usage: /chub stop <instance>");
             return;
         }
+        authorizeOwner(sender, args[1]);
         InstanceDescriptor instance = this.controller.stopInstance(args[1]);
         sender.sendMessage("Instance is " + instance.status().label().toLowerCase() + ": " + instance.id());
     }
@@ -173,6 +250,7 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("Usage: /chub restart <instance>");
             return;
         }
+        authorizeOwner(sender, args[1]);
         InstanceDescriptor instance = this.controller.restartInstance(args[1]);
         sender.sendMessage("Instance is " + instance.status().label().toLowerCase() + ": " + instance.id());
     }
@@ -182,11 +260,12 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("Usage: /chub delete <instance> confirm");
             return;
         }
+        authorizeOwner(sender, args[1]);
         boolean deleted = this.controller.deleteInstance(args[1]);
         sender.sendMessage(deleted ? "Instance deleted: " + args[1] : "Instance not found: " + args[1]);
     }
 
-    private void join(CommandSender sender, String[] args) throws IOException {
+    private void join(CommandSender sender, String[] args) throws IOException, ControllerException {
         if (!(sender instanceof Player player)) {
             sender.sendMessage("Only players can join.");
             return;
@@ -200,7 +279,11 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("Instance not found: " + args[1]);
             return;
         }
-        this.proxyBridge.registerAndConnect(player, instance);
+        if (!this.controller.canAccess(instance.id(), player.getUniqueId())) {
+            sender.sendMessage("You are not whitelisted on this server.");
+            return;
+        }
+        this.proxyBridge.registerAndConnect(player, instance, this.controller.listWhitelistEntries(instance.id()));
         sender.sendMessage("Connecting to " + instance.id() + "...");
     }
 
@@ -228,8 +311,22 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
                     .filter(value -> value.startsWith(current))
                     .toList();
             }
-            if (args.length == 2 && List.of("start", "stop", "restart", "delete", "join").contains(args[0].toLowerCase())) {
+            if (args.length == 2 && args[0].equalsIgnoreCase("whitelist")) {
+                return List.of("list", "add", "remove").stream().filter(value -> value.startsWith(args[1].toLowerCase())).toList();
+            }
+            if (args.length == 3 && args[0].equalsIgnoreCase("whitelist")) {
                 return this.controller.listInstances().stream()
+                    .filter(instance -> !isTestingInstance(instance))
+                    .filter(instance -> canOwn(sender, instance))
+                    .map(InstanceDescriptor::id)
+                    .filter(value -> value.startsWith(args[2].toLowerCase()))
+                    .toList();
+            }
+            if (args.length == 2 && List.of("start", "stop", "restart", "delete", "join").contains(args[0].toLowerCase())) {
+                boolean joining = args[0].equalsIgnoreCase("join") || args[0].equalsIgnoreCase("start");
+                return this.controller.listInstances().stream()
+                    .filter(instance -> !isTestingInstance(instance))
+                    .filter(instance -> joining ? canAccess(sender, instance) : canOwn(sender, instance))
                     .map(InstanceDescriptor::id)
                     .filter(value -> value.startsWith(args[1].toLowerCase()))
                     .toList();
@@ -241,6 +338,62 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
             return List.of();
         }
         return List.of();
+    }
+
+    private static void authorizeManagement(CommandSender sender) throws ControllerException {
+        if (!canManage(sender)) {
+            throw new ControllerException("Only Challenge Hub admins can manage servers.");
+        }
+    }
+
+    private static boolean canManage(CommandSender sender) {
+        return !(sender instanceof Player) || sender.hasPermission("challengehub.admin");
+    }
+
+    private boolean canAccess(CommandSender sender, InstanceDescriptor instance) {
+        if (!(sender instanceof Player player)) {
+            return true;
+        }
+        try {
+            return this.controller.canAccess(instance.id(), player.getUniqueId());
+        } catch (ControllerException | IOException exception) {
+            return false;
+        }
+    }
+
+    private boolean canOwn(CommandSender sender, InstanceDescriptor instance) {
+        return !(sender instanceof Player player) || this.controller.isOwner(instance, player.getUniqueId());
+    }
+
+    private void authorizeOwner(CommandSender sender, String instanceId) throws IOException, ControllerException {
+        if (!(sender instanceof Player player)) {
+            return;
+        }
+        InstanceDescriptor instance = this.controller.instance(instanceId)
+            .orElseThrow(() -> new ControllerException("Instance not found: " + instanceId));
+        if (!this.controller.isOwner(instance, player.getUniqueId())) {
+            throw new ControllerException("Only the server owner can manage this instance.");
+        }
+    }
+
+    private void authorizeStart(CommandSender sender, String instanceId) throws IOException, ControllerException {
+        if (sender instanceof Player player && !this.controller.canAccess(instanceId, player.getUniqueId())) {
+            throw new ControllerException("You are not whitelisted on this server.");
+        }
+    }
+
+    private void syncAccess(CommandSender sender, InstanceDescriptor instance, boolean moveUnauthorized) throws IOException, ControllerException {
+        if (sender instanceof Player player) {
+            this.proxyBridge.syncAccess(player, instance, this.controller.listWhitelistEntries(instance.id()), moveUnauthorized);
+        }
+    }
+
+    private static boolean isTestingInstance(InstanceDescriptor instance) {
+        return ChallengeServerController.HARDCORE_TESTING_INSTANCE_ID.equalsIgnoreCase(instance.id());
+    }
+
+    private void reply(CommandSender sender, String message) {
+        this.plugin.getServer().getScheduler().runTask(this.plugin, () -> sender.sendMessage(message));
     }
 
     private static SeedSearchCriteria seedCriteria(String[] args) {
@@ -292,6 +445,12 @@ public final class HubCommand implements CommandExecutor, TabCompleter {
             .map(match -> match.feature() + " " + match.x() + " " + match.z())
             .toList();
         return matches.isEmpty() ? "spawn only" : String.join(", ", matches);
+    }
+
+    private static String seedIds(SeedSearchResult result) {
+        return result.netherSeed().isPresent()
+            ? "Overworld " + result.seed() + " | Nether " + result.netherSeed().getAsLong()
+            : Long.toString(result.seed());
     }
 
     private static String rootMessage(Throwable throwable) {

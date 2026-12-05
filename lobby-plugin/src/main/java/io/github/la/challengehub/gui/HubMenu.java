@@ -49,16 +49,37 @@ public final class HubMenu implements InventoryHolder {
 
         renderBackground();
         List<InstanceDescriptor> instances = this.controller.listInstances();
-        renderOverview(instances);
-        renderHardcoreServer(instances);
-        renderPvpServer(instances);
-        renderChallengeServers(instances);
+        List<InstanceDescriptor> visibleInstances = new ArrayList<>();
+        for (InstanceDescriptor instance : instances) {
+            if (isVisibleInstance(instance)) {
+                try {
+                    if (this.controller.canAccess(instance.id(), viewer.getUniqueId())) {
+                        visibleInstances.add(instance);
+                    }
+                } catch (io.github.la.challengehub.controller.ControllerException exception) {
+                    throw new IOException(exception.getMessage(), exception);
+                }
+            }
+        }
+        renderOverview(visibleInstances, testingInstance(instances).isPresent());
+        renderNormalServer(visibleInstances, viewer);
+        renderHardcoreServer(instances, viewer);
+        renderPvpServer(visibleInstances, viewer);
+        renderChallengeServers(visibleInstances);
 
-        this.inventory.setItem(49, item(Material.EMERALD, "Create Challenge Server", NamedTextColor.GREEN, List.of(
-            "Action: Open creator",
-            "Setup: Name, difficulty, presets"
-        )));
-        this.actions.put(49, HubMenuAction.openCreator());
+        if (viewer.hasPermission("challengehub.admin")) {
+            this.inventory.setItem(49, item(Material.EMERALD, "Create Private Server", NamedTextColor.GREEN, List.of(
+                "Action: Open creator",
+                "Mode: Challenge",
+                "Setup: Name, presets and seed"
+            )));
+            this.actions.put(49, HubMenuAction.openCreator());
+        } else {
+            this.inventory.setItem(49, item(Material.GRAY_DYE, "Server Creation", NamedTextColor.GRAY, List.of(
+                "Admins can create challenge servers.",
+                "Whitelisted servers appear automatically."
+            )));
+        }
     }
 
     private void renderBackground() {
@@ -70,8 +91,8 @@ public final class HubMenu implements InventoryHolder {
         }
     }
 
-    private void renderOverview(List<InstanceDescriptor> instances) {
-        this.inventory.setItem(4, item(Material.NETHER_STAR, "Server Overview", NamedTextColor.AQUA, List.of(
+    private void renderOverview(List<InstanceDescriptor> instances, boolean testing) {
+        List<String> lore = new ArrayList<>(List.of(
             "Total: " + instances.size(),
             "Online: " + count(instances, InstanceStatus.ONLINE),
             "Starting: " + count(instances, InstanceStatus.STARTING),
@@ -79,30 +100,68 @@ public final class HubMenu implements InventoryHolder {
             "Stopping: " + count(instances, InstanceStatus.STOPPING),
             "Stopped: " + count(instances, InstanceStatus.STOPPED),
             "Crashed: " + count(instances, InstanceStatus.CRASHED)
-        )));
+        ));
+        if (testing) {
+            lore.add("Hardcore Testing: Active");
+        }
+        this.inventory.setItem(4, item(Material.NETHER_STAR, "Server Overview", NamedTextColor.AQUA, lore));
     }
 
-    private void renderHardcoreServer(List<InstanceDescriptor> instances) {
+    private void renderNormalServer(List<InstanceDescriptor> instances, Player viewer) throws IOException {
+        Optional<InstanceDescriptor> normal = instances.stream()
+            .filter(instance -> ChallengeServerController.NORMAL_INSTANCE_ID.equalsIgnoreCase(instance.id()))
+            .findFirst();
+        if (normal.isPresent()) {
+            this.inventory.setItem(11, normalItem(normal.get()));
+            this.actions.put(11, HubMenuAction.normal());
+        } else if (viewer.hasPermission("challengehub.admin") && this.controller.instance(ChallengeServerController.NORMAL_INSTANCE_ID).isEmpty()) {
+            this.inventory.setItem(11, emptyNormalItem());
+            this.actions.put(11, HubMenuAction.normal());
+        }
+    }
+
+    private void renderHardcoreServer(List<InstanceDescriptor> instances, Player viewer) throws IOException {
         Optional<InstanceDescriptor> hardcore = instances.stream()
             .filter(instance -> ChallengeServerController.HARDCORE_INSTANCE_ID.equalsIgnoreCase(instance.id()))
             .findFirst();
-        this.inventory.setItem(11, hardcore.map(this::hardcoreItem).orElseGet(this::emptyHardcoreItem));
-        this.actions.put(11, HubMenuAction.hardcore());
+        Optional<InstanceDescriptor> testing = testingInstance(instances);
+        boolean canSeeHardcore = false;
+        if (hardcore.isPresent()) {
+            try {
+                canSeeHardcore = this.controller.canAccess(hardcore.get().id(), viewer.getUniqueId());
+            } catch (io.github.la.challengehub.controller.ControllerException exception) {
+                throw new IOException(exception.getMessage(), exception);
+            }
+        }
+        if (hardcore.isPresent() && canSeeHardcore) {
+            this.inventory.setItem(13, hardcoreItem(hardcore.get(), testing.orElse(null)));
+            this.actions.put(13, HubMenuAction.hardcore());
+        } else if (viewer.hasPermission("challengehub.admin") && this.controller.instance(ChallengeServerController.HARDCORE_INSTANCE_ID).isEmpty()) {
+            this.inventory.setItem(13, emptyHardcoreItem());
+            this.actions.put(13, HubMenuAction.hardcore());
+        }
     }
 
-    private void renderPvpServer(List<InstanceDescriptor> instances) {
+    private void renderPvpServer(List<InstanceDescriptor> instances, Player viewer) throws IOException {
         Optional<InstanceDescriptor> pvp = instances.stream()
             .filter(instance -> ChallengeServerController.PVP_INSTANCE_ID.equalsIgnoreCase(instance.id()))
             .findFirst();
-        this.inventory.setItem(15, pvp.map(this::pvpItem).orElseGet(this::emptyPvpItem));
-        this.actions.put(15, HubMenuAction.pvp());
+        if (pvp.isPresent()) {
+            this.inventory.setItem(15, pvpItem(pvp.get()));
+            this.actions.put(15, HubMenuAction.pvp());
+        } else if (viewer.hasPermission("challengehub.admin") && this.controller.instance(ChallengeServerController.PVP_INSTANCE_ID).isEmpty()) {
+            this.inventory.setItem(15, emptyPvpItem());
+            this.actions.put(15, HubMenuAction.pvp());
+        }
     }
 
     private void renderChallengeServers(List<InstanceDescriptor> allInstances) {
         int[] slots = {28, 29, 30, 31, 32, 33, 34, 37, 38, 39, 40, 41, 42, 43};
         List<InstanceDescriptor> instances = allInstances.stream()
             .filter(instance -> !ChallengeServerController.HARDCORE_INSTANCE_ID.equalsIgnoreCase(instance.id()))
+            .filter(instance -> !ChallengeServerController.NORMAL_INSTANCE_ID.equalsIgnoreCase(instance.id()))
             .filter(instance -> !ChallengeServerController.PVP_INSTANCE_ID.equalsIgnoreCase(instance.id()))
+            .filter(HubMenu::isVisibleInstance)
             .toList();
         for (int index = 0; index < Math.min(instances.size(), slots.length); index++) {
             InstanceDescriptor instance = instances.get(index);
@@ -110,7 +169,7 @@ public final class HubMenu implements InventoryHolder {
             this.actions.put(slots[index], HubMenuAction.instance(instance.id()));
         }
         if (instances.isEmpty()) {
-            this.inventory.setItem(31, item(Material.GRAY_DYE, "No Challenge Servers", NamedTextColor.GRAY, List.of(
+            this.inventory.setItem(31, item(Material.GRAY_DYE, "No Private Servers", NamedTextColor.GRAY, List.of(
                 "Status: Empty",
                 "Action: Create one below"
             )));
@@ -128,6 +187,15 @@ public final class HubMenu implements InventoryHolder {
         ));
     }
 
+    private ItemStack emptyNormalItem() {
+        return item(Material.GRASS_BLOCK, "Normal Survival", NamedTextColor.GREEN, List.of(
+            "Status: Not created",
+            "Mode: Persistent survival",
+            "",
+            "Click: Create, start and join"
+        ));
+    }
+
     private ItemStack emptyPvpItem() {
         return item(Material.DIAMOND_SWORD, "PvP Practice", NamedTextColor.GOLD, List.of(
             "Status: Not created",
@@ -140,9 +208,20 @@ public final class HubMenu implements InventoryHolder {
         ));
     }
 
-    private ItemStack hardcoreItem(InstanceDescriptor instance) {
+    private ItemStack hardcoreItem(InstanceDescriptor instance, InstanceDescriptor testing) {
         List<String> lore = new ArrayList<>();
         lore.add("ID: " + instance.id());
+        if (testing != null) {
+            lore.add("Status: Closed while testing");
+            lore.add("Testing: " + testing.status().label());
+            lore.add("Testing ready: " + readyLabel(testing));
+            lore.add("Testing port: " + testing.port());
+            lore.add("");
+            lore.add("Hardcore management is locked.");
+            lore.add("Left-click: Join testing");
+            lore.add("Right-click: Owner stops testing");
+            return item(Material.BARRIER, "Hardcore Server [TESTING]", NamedTextColor.RED, lore);
+        }
         lore.add("Status: " + instance.status().label());
         lore.add("Detail: " + instance.status().detail());
         lore.add("PID: " + pidLabel(instance));
@@ -151,11 +230,8 @@ public final class HubMenu implements InventoryHolder {
         lore.add("Port: " + instance.port());
         lore.add("Mode: Hardcore");
         lore.add("");
-        lore.add("Left-click: Join");
-        lore.add("Right-click: Start or stop");
-        lore.add("Shift-left-click: Restart");
-        lore.add("Shift-right-click: Reset");
-        lore.add("Reset: 10s confirm required");
+        lore.add("Left-click: Join / start and join");
+        lore.add("Right-click: Owner management");
         return item(Material.NETHERITE_SWORD, "Hardcore Server", color(instance.status()), lore);
     }
 
@@ -170,11 +246,19 @@ public final class HubMenu implements InventoryHolder {
         lore.add("Port: " + instance.port());
         lore.add("Mode: Practice 1v1");
         lore.add("");
-        lore.add("Left-click: Join");
-        lore.add("Right-click: Start or stop");
-        lore.add("Shift-left-click: Restart");
-        lore.add("Shift-right-click: Protected");
+        lore.add("Left-click: Join / start and join");
+        lore.add("Right-click: Owner management");
         return item(Material.DIAMOND_SWORD, "PvP Practice", color(instance.status()), lore);
+    }
+
+    private ItemStack normalItem(InstanceDescriptor instance) {
+        List<String> lore = commonServerLore(instance);
+        lore.add("Mode: Normal Survival");
+        lore.add("Display: Day and active playtime");
+        lore.add("");
+        lore.add("Left-click: Join / start and join");
+        lore.add("Right-click: Owner management");
+        return item(Material.GRASS_BLOCK, "Normal Survival", color(instance.status()), lore);
     }
 
     private ItemStack instanceItem(InstanceDescriptor instance) {
@@ -186,28 +270,40 @@ public final class HubMenu implements InventoryHolder {
             case STOPPING -> Material.ORANGE_CONCRETE;
             case STOPPED -> Material.GRAY_CONCRETE;
         };
+        List<String> lore = new ArrayList<>();
+        lore.add("ID: " + instance.id());
+        lore.add("Mode: Challenge");
+        lore.add("Status: " + instance.status().label());
+        lore.add("Detail: " + instance.status().detail());
+        lore.add("PID: " + pidLabel(instance));
+        lore.add("Ready: " + readyLabel(instance));
+        lore.add("Since: " + sinceLabel(instance));
+        lore.add("Port: " + instance.port());
+        lore.add("Template: " + instance.templateId());
+        lore.add("Difficulty: " + difficultyLabel(instance.difficulty()));
+        lore.add("Access: Whitelist only");
+        lore.add("Challenges: " + challengeSummary(instance));
+        lore.add("");
+        lore.add("Left-click: Join / start and join");
+        lore.add("Right-click: Owner management");
         return item(
             material,
             instance.displayName(),
             color(instance.status()),
-            List.of(
-                "ID: " + instance.id(),
-                "Status: " + instance.status().label(),
-                "Detail: " + instance.status().detail(),
-                "PID: " + pidLabel(instance),
-                "Ready: " + readyLabel(instance),
-                "Since: " + sinceLabel(instance),
-                "Port: " + instance.port(),
-                "Template: " + instance.templateId(),
-                "Difficulty: " + difficultyLabel(instance.difficulty()),
-                "Challenges: " + challengeSummary(instance),
-                "",
-                "Left-click: Join",
-                "Right-click: Start or stop",
-                "Shift-left-click: Restart",
-                "Shift-right-click: Delete"
-            )
+            lore
         );
+    }
+
+    private static List<String> commonServerLore(InstanceDescriptor instance) {
+        List<String> lore = new ArrayList<>();
+        lore.add("ID: " + instance.id());
+        lore.add("Status: " + instance.status().label());
+        lore.add("Detail: " + instance.status().detail());
+        lore.add("PID: " + pidLabel(instance));
+        lore.add("Ready: " + readyLabel(instance));
+        lore.add("Since: " + sinceLabel(instance));
+        lore.add("Port: " + instance.port());
+        return lore;
     }
 
     private static String challengeSummary(InstanceDescriptor instance) {
@@ -227,6 +323,16 @@ public final class HubMenu implements InventoryHolder {
 
     private static long count(List<InstanceDescriptor> instances, InstanceStatus status) {
         return instances.stream().filter(instance -> instance.status() == status).count();
+    }
+
+    private static Optional<InstanceDescriptor> testingInstance(List<InstanceDescriptor> instances) {
+        return instances.stream()
+            .filter(instance -> ChallengeServerController.HARDCORE_TESTING_INSTANCE_ID.equalsIgnoreCase(instance.id()))
+            .findFirst();
+    }
+
+    private static boolean isVisibleInstance(InstanceDescriptor instance) {
+        return !ChallengeServerController.HARDCORE_TESTING_INSTANCE_ID.equalsIgnoreCase(instance.id());
     }
 
     private static String pidLabel(InstanceDescriptor instance) {

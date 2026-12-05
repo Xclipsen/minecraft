@@ -2,8 +2,8 @@
 
 ## Zielbild
 
-- Dieses Repo ist der Grundstein fuer ein lokales Minecraft-Challenge-Netzwerk.
-- Architektur: Velocity Proxy -> Paper Lobby -> dynamisch gestartete Paper-Challenge-Instanzen.
+- Dieses Repo ist der Grundstein fuer ein lokales Minecraft-Spielmodi-Netzwerk.
+- Architektur: Velocity Proxy -> Paper Lobby -> dynamisch gestartete Paper-Instanzen.
 - Challenge-Plugins bleiben gameplay-only. Prozessverwaltung, Templates, Ports und Instanzen gehoeren in den Lobby/Controller-Layer.
 
 ## Module
@@ -17,9 +17,9 @@
 
 - Spieler bekommen in der Lobby im ersten Hotbar-Slot einen Nether-Star `Challenge Hub`.
 - Rechts- oder Linksklick mit dem Nether-Star oeffnet das Hub-Menue.
-- Der Server-Creator ist GUI-basiert: Template anklicken, Plugins togglen, optional Namen per Chat setzen, dann erstellen oder direkt erstellen/starten/verbinden.
-- `la-challenge` ist das feste Core-Challenge-Plugin und wird in jede neue Challenge-Instanz kopiert.
-- Einzelne Challenges werden nicht im Lobby-Creator gewaehlt, sondern pro Challenge-Server im `LaChallenge`-GUI per `/challenge menu` getoggelt.
+- Der Server-Creator ist GUI-basiert: Modus und Name auswaehlen, Einstellungen setzen, dann erstellen oder direkt erstellen/starten/verbinden.
+- `la-challenge` ist das feste Core-Plugin normaler Challenge-Instanzen und des persistenten Normal-Survival-Servers.
+- Der Creator bietet Challenge-Presets an; auf dem Challenge-Server koennen registrierte Challenges zusaetzlich im `LaChallenge`-GUI verwaltet werden, sofern die Instanzeinstellungen dies erlauben.
 - Der Ersteller einer Challenge-Instanz wird in dieser Instanz automatisch OP Level 4, damit Challenge-GUI und Admin-Commands funktionieren.
 - Die Chat-Namenseingabe im Creator wird abgefangen und nicht an andere Spieler gesendet.
 - Die Lobby-Welt nutzt den `LaChallengeHub`-Void-Generator. Beim Start wird eine kleine Glasplattform bei `0,64,0` angelegt; Spieler werden bei jedem Join dorthin teleportiert.
@@ -45,8 +45,8 @@
 ## Toolchain
 
 - Java ist per `mise` gepinnt: `java@25.0.2`.
-- Paper-Zielversion: `26.1.2`.
-- Velocity-API: `3.5.0-SNAPSHOT`.
+- Paper-Zielversion: `26.3`.
+- Velocity-API: `4.2.0`.
 - Gradle Wrapper verwenden, sobald vorhanden: `./gradlew`.
 - Wenn die Shell Java 25 nicht aktiv hat: `mise exec java@25.0.2 -- ./gradlew build`.
 
@@ -81,8 +81,10 @@ scripts/deploy-production.sh
 
 - Das Skript baut lokal, kopiert nur Plugin-JARs und `plugin-catalog.json` nach Production und aktualisiert vorhandene Challenge-Instanz-Pluginordner.
 - Worlds, Instanzen, Logs, PID-Dateien, `forwarding.secret`, EULA-Dateien und Server-Konfigurationen duerfen nicht per Update-Skript ueberschrieben werden.
+- Deployments aktualisieren Plugin-JARs anhand des persistierten Instanztyps. Challenge-, Hardcore- und PvP-Core-JARs duerfen niemals gegenseitig in Instanzen kopiert werden.
 - Production-Backend-Server sollen weiterhin nur intern gebunden werden; oeffentlich erreichbar ist nur der Velocity-Proxy, wenn die Production-Konfiguration bewusst so gesetzt wurde.
 - EULA automatisch akzeptieren.
+- Production-Welten und Plugin-Spielstaende unter `/root/workspace/network/instances` benoetigen eine separate, verifizierte Sicherung auf dem Production-Host; das lokale `lab`-Restic-Backup deckt `ionos` nicht ab.
 
 ## Entwicklungsregeln
 
@@ -95,6 +97,7 @@ scripts/deploy-production.sh
 - Neue PvP-Kits oder Loadout-Aenderungen gehoeren in `pvp-plugin/.../kit/KitManager.java`; zugehoerige Weltregeln gehoeren in `KitRules`, nicht in Bot- oder GUI-Code.
 - Neue PvP-Matchregeln muessen ueber den zentralen Match-/Protection-Layer laufen und fuer Countdown, Matchstatus, Arena-Grenzen und Kitregeln getestet werden.
 - Botentscheidungen duerfen keine Ressourcen erzeugen oder kuenstlichen Bonus-Schaden/Knockback vergeben. Versionsabhaengige Combat-Mechaniken muessen auf dem exakten Paper-Runtime-Stand getestet werden.
+- Spielmodusprofile werden beim Erstellen in `instance.properties` persistiert. Start und Deployment muessen anhand dieses Typs exakt das passende Core-Plugin aktualisieren.
 
 ## Checks
 
@@ -109,6 +112,7 @@ scripts/deploy-production.sh
 ```bash
 ./gradlew installLocalNetworkPlugins
 ```
+
 
 ## Naechste sinnvolle Ausbaustufen
 

@@ -20,11 +20,7 @@ final class SeedSearchCriteriaTest {
             512,
             256,
             512,
-            true,
-            10,
-            20,
-            Path.of("seedfinder"),
-            Path.of("validator.jar")
+            Path.of("seedfinder")
         );
         SeedSearchCriteria criteria = new SeedSearchCriteria(true, true, true, true, true, 9999, 9999, 9999, 9999, 9999, 9999)
             .clamped(config);

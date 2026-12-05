@@ -8,6 +8,7 @@ import java.util.OptionalLong;
 import org.bukkit.Difficulty;
 
 public record InstanceCreateOptions(
+    InstanceMode mode,
     Difficulty difficulty,
     List<String> enabledChallengeIds,
     Map<String, String> challengeSettings,
@@ -16,14 +17,19 @@ public record InstanceCreateOptions(
     SeedSearchResult seedSearchResult
 ) {
     public InstanceCreateOptions(Difficulty difficulty, List<String> enabledChallengeIds) {
-        this(difficulty, enabledChallengeIds, Map.of());
+        this(InstanceMode.CHALLENGE, difficulty, enabledChallengeIds, Map.of());
     }
 
     public InstanceCreateOptions(Difficulty difficulty, List<String> enabledChallengeIds, Map<String, String> challengeSettings) {
-        this(difficulty, enabledChallengeIds, challengeSettings, OptionalLong.empty(), null, null);
+        this(InstanceMode.CHALLENGE, difficulty, enabledChallengeIds, challengeSettings);
+    }
+
+    public InstanceCreateOptions(InstanceMode mode, Difficulty difficulty, List<String> enabledChallengeIds, Map<String, String> challengeSettings) {
+        this(mode, difficulty, enabledChallengeIds, challengeSettings, OptionalLong.empty(), null, null);
     }
 
     public InstanceCreateOptions {
+        mode = mode == null ? InstanceMode.CHALLENGE : mode;
         difficulty = difficulty == null ? Difficulty.NORMAL : difficulty;
         enabledChallengeIds = enabledChallengeIds == null ? List.of() : List.copyOf(enabledChallengeIds);
         challengeSettings = challengeSettings == null ? Map.of() : Map.copyOf(challengeSettings);
@@ -36,6 +42,6 @@ public record InstanceCreateOptions(
 
     public InstanceCreateOptions withSeed(SeedSearchCriteria criteria, SeedSearchResult result) {
         OptionalLong seed = result == null ? OptionalLong.empty() : OptionalLong.of(result.seed());
-        return new InstanceCreateOptions(this.difficulty, this.enabledChallengeIds, this.challengeSettings, seed, criteria, result);
+        return new InstanceCreateOptions(this.mode, this.difficulty, this.enabledChallengeIds, this.challengeSettings, seed, criteria, result);
     }
 }

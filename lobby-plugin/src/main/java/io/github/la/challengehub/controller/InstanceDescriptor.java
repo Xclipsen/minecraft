@@ -14,6 +14,7 @@ public record InstanceDescriptor(
     List<String> pluginIds,
     Difficulty difficulty,
     List<String> enabledChallengeIds,
+    String type,
     String host,
     int port,
     OptionalLong levelSeed,
@@ -25,5 +26,9 @@ public record InstanceDescriptor(
 ) {
     public boolean hasPid() {
         return this.pid > 0L;
+    }
+
+    public boolean hasType(String typeId) {
+        return typeId.equalsIgnoreCase(this.type);
     }
 }

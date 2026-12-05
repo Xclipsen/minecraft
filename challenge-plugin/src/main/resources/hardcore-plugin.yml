@@ -1,0 +1,30 @@
+name: Hardcore
+version: ${version}
+main: io.github.la.challenge.LaChallengePlugin
+api-version: '26.3'
+description: Hardcore gameplay, timer, diagnostics, and server mechanics.
+author: la
+commands:
+  challenge:
+    description: Controls the Hardcore timer and settings.
+    usage: /challenge <start|pause|resume|stop|reset|status>
+    aliases: [ch]
+    permission: lachallengeplugin.admin
+  ping:
+    description: Shows the latency of an online player.
+    usage: /ping [player]
+    permission: hardcore.command.ping
+  tps:
+    description: Shows detailed server performance information.
+    usage: /tps
+    permission: hardcore.command.tps
+permissions:
+  lachallengeplugin.admin:
+    description: Allows managing Hardcore settings.
+    default: true
+  hardcore.command.ping:
+    description: Allows viewing player latency.
+    default: true
+  hardcore.command.tps:
+    description: Allows viewing server performance.
+    default: true

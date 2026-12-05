@@ -1,12 +1,5 @@
 package io.github.la.challenge.run;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Optional;
-import java.util.Properties;
-import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -18,13 +11,11 @@ public final class ServerFreezeService implements Listener {
     private static final String CONFIG_PATH = "presence-freeze.";
 
     private final JavaPlugin plugin;
-    private final Optional<UUID> ownerUuid;
     private boolean serverFrozen;
     private boolean warnedTickCommand;
 
     public ServerFreezeService(JavaPlugin plugin) {
         this.plugin = plugin;
-        this.ownerUuid = loadOwnerUuid(plugin);
     }
 
     public void start() {
@@ -34,9 +25,6 @@ public final class ServerFreezeService implements Listener {
     public boolean isFrozen() {
         if (!this.plugin.getConfig().getBoolean(CONFIG_PATH + "enabled", true)) {
             return false;
-        }
-        if (this.ownerUuid.isPresent()) {
-            return Bukkit.getPlayer(this.ownerUuid.get()) == null;
         }
         return Bukkit.getOnlinePlayers().isEmpty();
     }
@@ -56,8 +44,7 @@ public final class ServerFreezeService implements Listener {
     }
 
     private void refreshServerFreeze() {
-        boolean hasPlayers = !Bukkit.getOnlinePlayers().isEmpty();
-        setServerFrozen(hasPlayers && isFrozen());
+        setServerFrozen(isFrozen());
     }
 
     private void setServerFrozen(boolean frozen) {
@@ -76,29 +63,4 @@ public final class ServerFreezeService implements Listener {
         this.serverFrozen = frozen;
     }
 
-    private static Optional<UUID> loadOwnerUuid(JavaPlugin plugin) {
-        Path metadataFile = plugin.getServer().getWorldContainer().toPath().resolve("instance.properties");
-        if (!Files.isRegularFile(metadataFile)) {
-            return Optional.empty();
-        }
-
-        Properties properties = new Properties();
-        try (InputStream input = Files.newInputStream(metadataFile)) {
-            properties.load(input);
-        } catch (IOException ex) {
-            plugin.getLogger().warning("Could not read instance.properties for presence freeze: " + ex.getMessage());
-            return Optional.empty();
-        }
-
-        String rawUuid = properties.getProperty("ownerUuid");
-        if (rawUuid == null || rawUuid.isBlank()) {
-            return Optional.empty();
-        }
-        try {
-            return Optional.of(UUID.fromString(rawUuid));
-        } catch (IllegalArgumentException ex) {
-            plugin.getLogger().warning("Ignoring invalid ownerUuid in instance.properties: " + rawUuid);
-            return Optional.empty();
-        }
-    }
 }

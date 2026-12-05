@@ -1,6 +1,5 @@
 package io.github.la.challengehub.gui;
 
-import io.github.la.challengehub.controller.ChallengeServerController;
 import java.io.IOException;
 import java.util.Map;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -27,12 +26,12 @@ public final class HubHotbarListener implements Listener {
     private static final int HOTBAR_SLOT = 0;
 
     private final JavaPlugin plugin;
-    private final ChallengeServerController controller;
+    private final HubMenuListener menuListener;
     private final NamespacedKey key;
 
-    public HubHotbarListener(JavaPlugin plugin, ChallengeServerController controller) {
+    public HubHotbarListener(JavaPlugin plugin, HubMenuListener menuListener) {
         this.plugin = plugin;
-        this.controller = controller;
+        this.menuListener = menuListener;
         this.key = new NamespacedKey(plugin, "hub_item");
     }
 
@@ -69,7 +68,10 @@ public final class HubHotbarListener implements Listener {
 
     @EventHandler
     public void onInventoryClick(InventoryClickEvent event) {
-        if (isHubItem(event.getCurrentItem()) || isHubItem(event.getCursor())) {
+        boolean movesHubItemFromHotbar = event.getHotbarButton() >= 0
+            && event.getWhoClicked() instanceof Player player
+            && isHubItem(player.getInventory().getItem(event.getHotbarButton()));
+        if (isHubItem(event.getCurrentItem()) || isHubItem(event.getCursor()) || movesHubItemFromHotbar) {
             event.setCancelled(true);
             if (event.getWhoClicked() instanceof Player player) {
                 giveLater(player);
@@ -96,25 +98,39 @@ public final class HubHotbarListener implements Listener {
     }
 
     private void giveLater(Player player) {
-        this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> give(player), 2L);
+        this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> {
+            Player onlinePlayer = this.plugin.getServer().getPlayer(player.getUniqueId());
+            if (onlinePlayer == null || !onlinePlayer.isOnline()) {
+                return;
+            }
+            give(onlinePlayer);
+        }, 2L);
     }
 
     private void give(Player player) {
         if (!player.hasPermission("challengehub.user")) {
             return;
         }
+        removeHubItems(player);
         player.getInventory().setItem(HOTBAR_SLOT, hubItem());
     }
 
     private void openHub(Player player) {
-        if (!player.hasPermission("challengehub.user")) {
-            player.sendMessage("No permission for the Challenge Hub.");
-            return;
-        }
         try {
-            player.openInventory(new HubMenu(this.controller, player).inventory());
+            this.menuListener.openHub(player);
         } catch (IOException exception) {
             player.sendMessage("ChallengeHub: " + exception.getMessage());
+        }
+    }
+
+    private void removeHubItems(Player player) {
+        for (int slot = 0; slot < player.getInventory().getSize(); slot++) {
+            if (isHubItem(player.getInventory().getItem(slot))) {
+                player.getInventory().setItem(slot, null);
+            }
+        }
+        if (isHubItem(player.getItemOnCursor())) {
+            player.setItemOnCursor(null);
         }
     }
 

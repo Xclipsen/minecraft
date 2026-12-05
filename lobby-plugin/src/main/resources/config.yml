@@ -7,6 +7,25 @@ network:
   # Sum of -Xmx reservations for concurrently running challenge/PvP instances.
   max-running-instance-heap-mib: 10240
 
+lobby:
+  world: "world"
+  spawn:
+    x: 0.5
+    y: 73.0
+    z: 48.5
+    yaw: 180.0
+    pitch: 0.0
+  build:
+    # Production worlds are never changed unless this is enabled explicitly for a fresh rollout.
+    enabled: false
+    fallback-platform: true
+    version: 1
+    blocks-per-tick: 6000
+  protection:
+    enabled: true
+    admin-permission: "challengehub.admin"
+    fixed-time: 9000
+
 seedfinder:
   enabled: true
   minecraft-version: "1.21"
@@ -19,7 +38,8 @@ seedfinder:
     structure: 512
     lava: 256
     nether: 512
-  lava-validation:
-    enabled: true
-    max-candidates: 10
-    timeout-seconds: 20
+
+testing:
+  # Local-only destructive sandbox workflow. Production remains disabled by default.
+  enabled: false
+  allowed-player-uuids: []

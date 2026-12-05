@@ -1,10 +1,8 @@
 package io.github.la.challengehub.seed;
 
-import io.github.la.challengehub.controller.NetworkLayout;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -15,21 +13,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import org.bukkit.plugin.java.JavaPlugin;
 
 public final class NativeSeedFinderService implements SeedFinderService {
-    private final JavaPlugin plugin;
     private final SeedFinderConfig config;
-    private final LavaValidationService lavaValidationService;
     private final ExecutorService executor;
     private final Semaphore permits;
     private final ConcurrentHashMap<UUID, RunningJob> jobs = new ConcurrentHashMap<>();
 
-    public NativeSeedFinderService(JavaPlugin plugin, NetworkLayout layout, SeedFinderConfig config) {
-        this.plugin = plugin;
+    public NativeSeedFinderService(SeedFinderConfig config) {
         this.config = config;
-        this.lavaValidationService = new LavaValidationService(plugin, layout, config);
         this.executor = Executors.newFixedThreadPool(config.maxConcurrentJobs(), runnable -> {
             Thread thread = new Thread(runnable, "challengehub-seedfinder");
             thread.setDaemon(true);
@@ -91,13 +85,13 @@ public final class NativeSeedFinderService implements SeedFinderService {
 
             SeedSearchCriteria criteria = (rawCriteria == null ? this.config.defaultCriteria() : rawCriteria).clamped(this.config);
             SeedSearchJson.ParsedSeedSearch parsed = runNativeTool(criteria, runningJob);
+            if (runningJob.cancelled().get()) {
+                return;
+            }
             if (parsed.timeout()) {
                 throw new SeedSearchException(parsed.message().isBlank() ? "Seed search timed out." : parsed.message());
             }
             SeedSearchResult result = parsed.best();
-            if (criteria.lavaPool()) {
-                result = validateLava(ownerUuid, criteria, parsed.candidates());
-            }
             runningJob.future().complete(result);
         } catch (Throwable throwable) {
             if (throwable instanceof InterruptedException) {
@@ -122,12 +116,13 @@ public final class NativeSeedFinderService implements SeedFinderService {
 
         long waitSeconds = Math.max(1L, criteria.timeoutSeconds() + 5L);
         boolean finished = process.waitFor(waitSeconds, TimeUnit.SECONDS);
-        byte[] outputBytes = process.getInputStream().readAllBytes();
-        String output = new String(outputBytes, StandardCharsets.UTF_8).trim();
         if (!finished) {
             process.destroyForcibly();
+            process.waitFor(5L, TimeUnit.SECONDS);
             throw new SeedSearchException("Seed search timed out after " + criteria.timeoutSeconds() + "s.");
         }
+        byte[] outputBytes = process.getInputStream().readAllBytes();
+        String output = new String(outputBytes, StandardCharsets.UTF_8).trim();
         if (output.isBlank()) {
             throw new SeedSearchException("Seedfinder returned no output.");
         }
@@ -141,37 +136,6 @@ public final class NativeSeedFinderService implements SeedFinderService {
             throw new SeedSearchException("Seedfinder failed with exit " + process.exitValue() + ": " + output);
         }
         return parsed;
-    }
-
-    private SeedSearchResult validateLava(UUID ownerUuid, SeedSearchCriteria criteria, List<SeedSearchResult> candidates) {
-        List<SeedSearchResult> limited = candidates.stream()
-            .limit(this.config.lavaValidationMaxCandidates())
-            .toList();
-        for (SeedSearchResult candidate : limited) {
-            try {
-                SeedFeatureMatch lava = this.lavaValidationService.validate(ownerUuid, candidate.seed(), criteria);
-                if (lava == null) {
-                    continue;
-                }
-                List<SeedFeatureMatch> matches = new ArrayList<>();
-                for (SeedFeatureMatch match : candidate.matches()) {
-                    if (!"lava_pool_candidate".equals(match.feature())) {
-                        matches.add(match);
-                    }
-                }
-                matches.add(lava);
-                return candidate.withMatches(matches);
-            } catch (SeedSearchException exception) {
-                throw exception;
-            } catch (IOException | InterruptedException exception) {
-                if (exception instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
-                throw new SeedSearchException("Lava validation failed: " + exception.getMessage(), exception);
-            }
-        }
-        throw new SeedSearchException("No validated surface lava pool found after checking " + limited.size()
-            + " seed candidates. Try again or disable Lava Pool for this create.");
     }
 
     private List<String> nativeCommand(SeedSearchCriteria criteria) {
@@ -192,7 +156,7 @@ public final class NativeSeedFinderService implements SeedFinderService {
         command.add("--timeout");
         command.add(Integer.toString(criteria.timeoutSeconds()));
         command.add("--candidates");
-        command.add(Integer.toString(criteria.lavaPool() ? lavaCandidateCount(criteria) : 1));
+        command.add("1");
         if (criteria.village()) {
             command.add("--village");
         }
@@ -211,17 +175,17 @@ public final class NativeSeedFinderService implements SeedFinderService {
         return command;
     }
 
-    private int lavaCandidateCount(SeedSearchCriteria criteria) {
-        int timeoutScaled = Math.max(4, criteria.timeoutSeconds() / 30);
-        return Math.min(this.config.lavaValidationMaxCandidates(), timeoutScaled);
-    }
-
-    private record RunningJob(CompletableFuture<SeedSearchResult> future, AtomicReference<Process> process) {
+    private record RunningJob(
+        CompletableFuture<SeedSearchResult> future,
+        AtomicReference<Process> process,
+        AtomicBoolean cancelled
+    ) {
         RunningJob(CompletableFuture<SeedSearchResult> future) {
-            this(future, new AtomicReference<>());
+            this(future, new AtomicReference<>(), new AtomicBoolean());
         }
 
         void cancel() {
+            this.cancelled.set(true);
             this.future.cancel(true);
             Process process = this.process.get();
             if (process != null && process.isAlive()) {

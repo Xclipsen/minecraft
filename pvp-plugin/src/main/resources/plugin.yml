@@ -1,7 +1,7 @@
 name: LaPvP
 version: ${version}
 main: io.github.la.pvp.LaPvpPlugin
-api-version: '26.1.2'
+api-version: '26.3'
 load: STARTUP
 description: PvP practice hub with kits, queues, duels, Citizens training bots, arenas, and YAML stats.
 author: la

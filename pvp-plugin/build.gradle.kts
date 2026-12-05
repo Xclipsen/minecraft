@@ -3,12 +3,12 @@ plugins {
 }
 
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:26.1.2.build.+")
-    compileOnly("net.citizensnpcs:citizens-main:2.0.43-SNAPSHOT") {
+    compileOnly("io.papermc.paper:paper-api:26.3.build.+")
+    compileOnly("net.citizensnpcs:citizens-main:2.0.44-SNAPSHOT") {
         exclude(group = "*", module = "*")
     }
-    testCompileOnly("io.papermc.paper:paper-api:26.1.2.build.+")
-    testRuntimeOnly("io.papermc.paper:paper-api:26.1.2.build.+")
+    testCompileOnly("io.papermc.paper:paper-api:26.3.build.+")
+    testRuntimeOnly("io.papermc.paper:paper-api:26.3.build.+")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

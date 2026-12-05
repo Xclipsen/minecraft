@@ -2,6 +2,8 @@ package io.github.la.challenge.run;
 
 import io.github.la.challenge.timer.TimerService;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.title.Title;
 import org.bukkit.GameMode;
@@ -10,6 +12,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class DeathSpectatorListener implements Listener {
@@ -47,5 +50,17 @@ public final class DeathSpectatorListener implements Listener {
             Component.empty(),
             Title.Times.times(Duration.ofMillis(250L), Duration.ofSeconds(2L), Duration.ofMillis(750L))
         ));
+    }
+
+    @EventHandler
+    public void restoreSurvivalOnJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        List<String> pending = new ArrayList<>(this.plugin.getConfig().getStringList("death.restore-survival-players"));
+        if (!pending.remove(player.getUniqueId().toString())) {
+            return;
+        }
+        player.setGameMode(GameMode.SURVIVAL);
+        this.plugin.getConfig().set("death.restore-survival-players", pending);
+        this.plugin.saveConfig();
     }
 }

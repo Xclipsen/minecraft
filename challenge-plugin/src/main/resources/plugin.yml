@@ -1,7 +1,7 @@
 name: LaChallengePlugin
 version: ${version}
 main: io.github.la.challenge.LaChallengePlugin
-api-version: '26.1.2'
+api-version: '26.3'
 description: Configurable Minecraft challenge plugin with timer, GUI, and modifiers.
 author: la
 commands:
@@ -11,12 +11,20 @@ commands:
     aliases: [ch]
     permission: lachallengeplugin.admin
   ping:
-    description: Shows your current server ping.
+    description: Shows the latency of an online player.
     usage: /ping [player]
+    permission: lachallengeplugin.command.ping
   tps:
-    description: Shows server TPS and MSPT.
+    description: Shows detailed server performance information.
     usage: /tps
+    permission: lachallengeplugin.command.tps
 permissions:
   lachallengeplugin.admin:
     description: Allows managing challenges.
-    default: op
+    default: true
+  lachallengeplugin.command.ping:
+    description: Allows viewing player latency.
+    default: true
+  lachallengeplugin.command.tps:
+    description: Allows viewing server performance.
+    default: true
