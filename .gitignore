@@ -10,3 +10,7 @@ build/
 tools/seedfinder-cubiomes/build/
 third_party/cubiomes/*.o
 third_party/cubiomes/*.a
+
+# Env files (secrets)
+.env
+.env.*
